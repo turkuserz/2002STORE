@@ -175,6 +175,19 @@ async def init_db() -> None:
                 data_json TEXT NOT NULL,
                 expires_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS auto_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                channel_id TEXT NOT NULL,
+                title TEXT DEFAULT '',
+                message TEXT NOT NULL,
+                interval_minutes INTEGER DEFAULT 20,
+                enabled INTEGER DEFAULT 1,
+                last_sent_at INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
             """
         )
         try:

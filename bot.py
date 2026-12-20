@@ -250,6 +250,7 @@ class Store2002Bot(commands.Bot):
         self.add_view(TicketControlView(self))
         await self._register_commands()
         self.auto_close_loop.start()
+        self.auto_message_loop.start()
 
     async def on_ready(self) -> None:
         print(f"[2002store Bot] Logged in as {self.user} ({len(self.guilds)} guilds)")
@@ -762,6 +763,49 @@ class Store2002Bot(commands.Bot):
 
     @auto_close_loop.before_loop
     async def _wait_ready(self) -> None:
+        await self.wait_until_ready()
+
+    async def send_auto_message_row(self, row: dict[str, Any]) -> bool:
+        ch_id = str(row.get("channel_id") or "")
+        if not ch_id.isdigit():
+            return False
+        ch = self.get_channel(int(ch_id))
+        if not isinstance(ch, discord.TextChannel):
+            return False
+        if row.get("title"):
+            embed = discord.Embed(title=row["title"], description=row["message"], color=0xE5E5E5)
+            embed.set_footer(text="2002store Auto-Broadcast")
+            await ch.send(embed=embed)
+        else:
+            await ch.send(row["message"])
+        conn = await db.get_db()
+        try:
+            await conn.execute("UPDATE auto_messages SET last_sent_at = ? WHERE id = ?", (int(time.time()), row["id"]))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return True
+
+    @tasks.loop(minutes=1)
+    async def auto_message_loop(self) -> None:
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM auto_messages WHERE enabled = 1")
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+
+        for r in rows:
+            interval_sec = max(1, int(r.get("interval_minutes") or 20)) * 60
+            if now - int(r.get("last_sent_at") or 0) >= interval_sec:
+                try:
+                    await self.send_auto_message_row(r)
+                except Exception:
+                    pass
+
+    @auto_message_loop.before_loop
+    async def _wait_ready_msg(self) -> None:
         await self.wait_until_ready()
 
     async def _register_commands(self) -> None:

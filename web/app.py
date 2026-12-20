@@ -877,4 +877,65 @@ def create_app() -> FastAPI:
             await conn.close()
         return JSONResponse({"items": rows})
 
+    # Auto-Broadcast Messages (Every N minutes, default 20)
+    @app.get("/api/guilds/{guild_id}/auto-messages")
+    async def api_list_auto_messages(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM auto_messages WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/auto-messages")
+    async def api_save_auto_message(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        now = int(time.time())
+        interval_min = max(1, int(body.get("interval_minutes") or 20))
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """INSERT INTO auto_messages (guild_id, channel_id, title, message, interval_minutes, enabled, last_sent_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, 1, 0, ?)""",
+                (guild_id, str(body["channel_id"]).strip(), body.get("title", "").strip(), body["message"], interval_min, now),
+            )
+            msg_id = cur.lastrowid
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "add_auto_message", f"#{body['channel_id']} every {interval_min}m")
+        return JSONResponse({"ok": True, "id": msg_id})
+
+    @app.post("/api/guilds/{guild_id}/auto-messages/{msg_id}/send")
+    async def api_send_auto_message_now(request: Request, guild_id: str, msg_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM auto_messages WHERE id = ? AND guild_id = ?", (msg_id, guild_id))
+            row = await cur.fetchone()
+        finally:
+            await conn.close()
+        if not row:
+            raise HTTPException(status_code=404, detail="Auto message not found")
+        ok = await bot_instance.send_auto_message_row(dict(row))
+        if not ok:
+            raise HTTPException(status_code=400, detail="Could not send to that channel")
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/guilds/{guild_id}/auto-messages/{msg_id}")
+    async def api_delete_auto_message(request: Request, guild_id: str, msg_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM auto_messages WHERE id = ? AND guild_id = ?", (msg_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
     return app
