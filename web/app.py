@@ -959,20 +959,25 @@ def create_app() -> FastAPI:
         conn = await db.get_db()
         try:
             await conn.execute(
-                """INSERT INTO share_settings (guild_id, panel_channel_id, waiting_channel_id, ticket_category_id, allowed_role_ids_json, admin_role_ids_json, panel_title, panel_desc, banner_url, footer_text, footer_icon_url)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO share_settings (guild_id, panel_channel_id, waiting_channel_id, ticket_category_id, allowed_role_ids_json, admin_role_ids_json, panel_title, panel_desc, panel_color, btn_join_text, btn_waiting_text, ticket_naming, welcome_message, banner_url, footer_text, footer_icon_url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(guild_id) DO UPDATE SET
                    panel_channel_id=excluded.panel_channel_id, waiting_channel_id=excluded.waiting_channel_id,
                    ticket_category_id=excluded.ticket_category_id, allowed_role_ids_json=excluded.allowed_role_ids_json,
                    admin_role_ids_json=excluded.admin_role_ids_json, panel_title=excluded.panel_title,
-                   panel_desc=excluded.panel_desc, banner_url=excluded.banner_url,
-                   footer_text=excluded.footer_text, footer_icon_url=excluded.footer_icon_url""",
+                   panel_desc=excluded.panel_desc, panel_color=excluded.panel_color,
+                   btn_join_text=excluded.btn_join_text, btn_waiting_text=excluded.btn_waiting_text,
+                   ticket_naming=excluded.ticket_naming, welcome_message=excluded.welcome_message,
+                   banner_url=excluded.banner_url, footer_text=excluded.footer_text,
+                   footer_icon_url=excluded.footer_icon_url""",
                 (
                     guild_id, body.get("panel_channel_id", ""), body.get("waiting_channel_id", ""),
                     body.get("ticket_category_id", ""), json.dumps(body.get("allowed_role_ids", [])),
                     json.dumps(body.get("admin_role_ids", [])), body.get("panel_title", ""),
-                    body.get("panel_desc", ""), body.get("banner_url", ""),
-                    body.get("footer_text", ""), body.get("footer_icon_url", ""),
+                    body.get("panel_desc", ""), body.get("panel_color", "#18181b"),
+                    body.get("btn_join_text", "หาหาร / เข้าร่วม"), body.get("btn_waiting_text", "ห้องที่รออยู่"),
+                    body.get("ticket_naming", "share-{num}"), body.get("welcome_message", ""),
+                    body.get("banner_url", ""), body.get("footer_text", ""), body.get("footer_icon_url", ""),
                 ),
             )
             await conn.commit()

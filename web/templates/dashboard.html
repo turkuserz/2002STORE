@@ -335,6 +335,28 @@
         <textarea id="sh-desc" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร
   ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที</textarea>
       </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div>
+          <label class="text-[11px] text-zinc-400">สี Embed</label>
+          <input id="sh-color" type="color" value="#18181b" class="w-full h-9 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">ข้อความปุ่ม 1</label>
+          <input id="sh-btn-join" type="text" value="หาหาร / เข้าร่วม" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">ข้อความปุ่ม 2</label>
+          <input id="sh-btn-wait" type="text" value="ห้องที่รออยู่" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">ชื่อห้อง Ticket</label>
+          <input id="sh-ticket-naming" type="text" value="share-{num}" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ข้อความต้อนรับในห้อง Ticket เมื่อคนหารครบ ({users}, {item}, {slots}, {price})</label>
+        <textarea id="sh-welcome" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!</textarea>
+      </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <input id="sh-banner" type="text" placeholder="ลิงก์รูป Banner" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         <input id="sh-footer" type="text" value="Powered by 2002store" placeholder="ข้อความ Footer" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
@@ -828,6 +850,11 @@ async function loadShare() {
   if (s.ticket_category_id) document.getElementById("sh-ticket-cat").value = s.ticket_category_id;
   if (s.panel_title) document.getElementById("sh-title").value = s.panel_title;
   if (s.panel_desc) document.getElementById("sh-desc").value = s.panel_desc;
+  if (s.panel_color) document.getElementById("sh-color").value = s.panel_color;
+  if (s.btn_join_text) document.getElementById("sh-btn-join").value = s.btn_join_text;
+  if (s.btn_waiting_text) document.getElementById("sh-btn-wait").value = s.btn_waiting_text;
+  if (s.ticket_naming) document.getElementById("sh-ticket-naming").value = s.ticket_naming;
+  if (s.welcome_message) document.getElementById("sh-welcome").value = s.welcome_message;
   document.getElementById("sh-banner").value = s.banner_url || "";
   if (s.footer_text) document.getElementById("sh-footer").value = s.footer_text;
   document.getElementById("sh-footer-icon").value = s.footer_icon_url || "";
@@ -859,6 +886,11 @@ async function saveShareSettings() {
       admin_role_ids: admins,
       panel_title: document.getElementById("sh-title").value,
       panel_desc: document.getElementById("sh-desc").value,
+      panel_color: document.getElementById("sh-color").value,
+      btn_join_text: document.getElementById("sh-btn-join").value,
+      btn_waiting_text: document.getElementById("sh-btn-wait").value,
+      ticket_naming: document.getElementById("sh-ticket-naming").value,
+      welcome_message: document.getElementById("sh-welcome").value,
       banner_url: document.getElementById("sh-banner").value,
       footer_text: document.getElementById("sh-footer").value,
       footer_icon_url: document.getElementById("sh-footer-icon").value,

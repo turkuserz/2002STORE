@@ -199,6 +199,11 @@ async def init_db() -> None:
                 admin_role_ids_json TEXT DEFAULT '[]',
                 panel_title TEXT DEFAULT '↷﹕หาหารเซ็ตติ้ง ₊˚⊹',
                 panel_desc TEXT DEFAULT '┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร\n  ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที',
+                panel_color TEXT DEFAULT '#18181b',
+                btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม',
+                btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่',
+                ticket_naming TEXT DEFAULT 'share-{num}',
+                welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!',
                 banner_url TEXT DEFAULT '',
                 footer_text TEXT DEFAULT 'Powered by 2002store',
                 footer_icon_url TEXT DEFAULT '',
@@ -245,6 +250,17 @@ async def init_db() -> None:
             await db.execute("ALTER TABLE auto_messages ADD COLUMN media_url TEXT DEFAULT ''")
         except Exception:
             pass
+        for col_sql in (
+            "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",
+            "ALTER TABLE share_settings ADD COLUMN btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม'",
+            "ALTER TABLE share_settings ADD COLUMN btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่'",
+            "ALTER TABLE share_settings ADD COLUMN ticket_naming TEXT DEFAULT 'share-{num}'",
+            "ALTER TABLE share_settings ADD COLUMN welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!'",
+        ):
+            try:
+                await db.execute(col_sql)
+            except Exception:
+                pass
         await db.commit()
     finally:
         await db.close()

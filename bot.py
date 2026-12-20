@@ -907,15 +907,16 @@ class Store2002Bot(commands.Bot):
             f"{items_text}\n\n"
             f"ห้องที่รออยู่ `{waiting_cnt}` ห้อง · {waiting_ch_ref}"
         )
-        embed = discord.Embed(description=desc, color=0x18181B)
+        p_color = int((settings.get("panel_color") or "#18181b").lstrip("#"), 16)
+        embed = discord.Embed(description=desc, color=p_color)
         if settings.get("banner_url"):
             embed.set_image(url=settings["banner_url"])
         if settings.get("footer_text"):
             embed.set_footer(text=settings["footer_text"], icon_url=settings.get("footer_icon_url") or None)
 
         view = discord.ui.View(timeout=None)
-        view.add_item(discord.ui.Button(label="หาหาร / เข้าร่วม", emoji="🤝", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_open:{guild_id}"))
-        view.add_item(discord.ui.Button(label="ห้องที่รออยู่", emoji="📋", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_waiting:{guild_id}"))
+        view.add_item(discord.ui.Button(label=(settings.get("btn_join_text") or "หาหาร / เข้าร่วม")[:80], emoji="🤝", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_open:{guild_id}"))
+        view.add_item(discord.ui.Button(label=(settings.get("btn_waiting_text") or "ห้องที่รออยู่")[:80], emoji="📋", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_waiting:{guild_id}"))
         msg = await ch.send(embed=embed, view=view)
         return True, str(msg.id)
 
@@ -1063,28 +1064,39 @@ class Store2002Bot(commands.Bot):
                     role = interaction.guild.get_role(int(rid))
                     if role:
                         overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
+                await conn.execute("UPDATE guilds SET ticket_counter = ticket_counter + 1 WHERE guild_id = ?", (gid,))
+                cur = await conn.execute("SELECT ticket_counter FROM guilds WHERE guild_id = ?", (gid,))
+                t_num = (await cur.fetchone())["ticket_counter"]
+                raw_t_name = settings.get("ticket_naming") or "share-{num}"
+                t_ch_name = raw_t_name.replace("{num}", f"{t_num:04d}").replace("{item}", room["item_name"].lower().replace(" ", "-")[:18])[:95]
                 parent = interaction.guild.get_channel(int(settings["ticket_category_id"])) if settings.get("ticket_category_id", "").isdigit() else None
                 t_ch = await interaction.guild.create_text_channel(
-                    name=f"share-{room_id:04d}",
+                    name=t_ch_name,
                     category=parent if isinstance(parent, discord.CategoryChannel) else None,
                     overwrites=overwrites,
                 )
                 ticket_ch_id = str(t_ch.id)
                 now_ts = int(time.time())
-                await conn.execute("UPDATE guilds SET ticket_counter = ticket_counter + 1 WHERE guild_id = ?", (gid,))
-                cur = await conn.execute("SELECT ticket_counter FROM guilds WHERE guild_id = ?", (gid,))
-                t_num = (await cur.fetchone())["ticket_counter"]
                 await conn.execute(
                     """INSERT INTO tickets (guild_id, ticket_number, channel_id, opener_id, opener_name, subject, added_user_ids_json, status, created_at, last_activity_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)""",
                     (gid, t_num, ticket_ch_id, str(interaction.user.id), interaction.user.display_name, f"หาหาร: {room['item_name']}", json.dumps(members), now_ts, now_ts),
                 )
                 mentions = " ".join(f"<@{m}>" for m in members)
+                raw_welcome = settings.get("welcome_message") or "สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!"
+                welcome_desc = (
+                    raw_welcome.replace("{users}", mentions)
+                    .replace("{item}", str(room["item_name"]))
+                    .replace("{slots}", str(room["slots"]))
+                    .replace("{price}", str(room["price"]))
+                    .replace("{ticket_num}", f"{t_num:04d}")
+                    .replace("{server}", interaction.guild.name)
+                )
                 await t_ch.send(
                     content=mentions,
                     embed=discord.Embed(
                         title=f"🤝 ห้องหารครบแล้ว · {room['item_name']} (#{t_num:04d})",
-                        description=f"หาร **{room['slots']}** คน · **฿{room['price']}/คน**\nผู้เข้าร่วมครบทุกคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ",
+                        description=welcome_desc,
                         color=0x22C55E,
                     ),
                     view=TicketControlView(self),
