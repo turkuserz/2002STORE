@@ -1053,13 +1053,16 @@ class Store2002Bot(commands.Bot):
                     interaction.guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True),
                 }
                 for m_id in members:
-                    mem = interaction.guild.get_member(int(m_id))
-                    if mem:
-                        overwrites[mem] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                    try:
+                        mem = interaction.guild.get_member(int(m_id)) or await interaction.guild.fetch_member(int(m_id))
+                        if mem:
+                            overwrites[mem] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
+                    except Exception:
+                        pass
                 for rid in json.loads(settings.get("admin_role_ids_json") or "[]"):
                     role = interaction.guild.get_role(int(rid))
                     if role:
-                        overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                        overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
                 parent = interaction.guild.get_channel(int(settings["ticket_category_id"])) if settings.get("ticket_category_id", "").isdigit() else None
                 t_ch = await interaction.guild.create_text_channel(
                     name=f"share-{room_id:04d}",
@@ -1067,11 +1070,20 @@ class Store2002Bot(commands.Bot):
                     overwrites=overwrites,
                 )
                 ticket_ch_id = str(t_ch.id)
+                now_ts = int(time.time())
+                await conn.execute("UPDATE guilds SET ticket_counter = ticket_counter + 1 WHERE guild_id = ?", (gid,))
+                cur = await conn.execute("SELECT ticket_counter FROM guilds WHERE guild_id = ?", (gid,))
+                t_num = (await cur.fetchone())["ticket_counter"]
+                await conn.execute(
+                    """INSERT INTO tickets (guild_id, ticket_number, channel_id, opener_id, opener_name, subject, added_user_ids_json, status, created_at, last_activity_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)""",
+                    (gid, t_num, ticket_ch_id, str(interaction.user.id), interaction.user.display_name, f"หาหาร: {room['item_name']}", json.dumps(members), now_ts, now_ts),
+                )
                 mentions = " ".join(f"<@{m}>" for m in members)
                 await t_ch.send(
                     content=mentions,
                     embed=discord.Embed(
-                        title=f"🤝 ห้องหารครบแล้ว · {room['item_name']}",
+                        title=f"🤝 ห้องหารครบแล้ว · {room['item_name']} (#{t_num:04d})",
                         description=f"หาร **{room['slots']}** คน · **฿{room['price']}/คน**\nผู้เข้าร่วมครบทุกคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ",
                         color=0x22C55E,
                     ),
