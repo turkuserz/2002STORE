@@ -1,0 +1,880 @@
+import json
+import secrets
+import time
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+
+import config
+import db
+from transcript import render_html_transcript
+
+WEB_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
+serializer = URLSafeTimedSerializer(config.SESSION_SECRET)
+
+SESSION_COOKIE = "2002store_session"
+SESSION_MAX_AGE = 7 * 86400  # 7 days
+
+# Reference to the running Discord bot (set by main.py)
+bot_instance: Any = None
+
+
+def set_bot(bot: Any) -> None:
+    global bot_instance
+    bot_instance = bot
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title=config.BOT_FULL_NAME)
+    app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
+    @app.on_event("startup")
+    async def _startup() -> None:
+        await db.init_db()
+
+    async def _get_session(request: Request) -> Optional[dict[str, Any]]:
+        raw = request.cookies.get(SESSION_COOKIE)
+        if not raw:
+            return None
+        try:
+            payload = serializer.loads(raw, max_age=SESSION_MAX_AGE)
+            sid = payload.get("sid") if isinstance(payload, dict) else None
+            if not sid:
+                return payload if isinstance(payload, dict) else None
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute(
+                    "SELECT data_json, expires_at FROM sessions WHERE sid = ?", (sid,)
+                )
+                row = await cur.fetchone()
+            finally:
+                await conn.close()
+            if not row or row["expires_at"] < int(time.time()):
+                return None
+            return json.loads(row["data_json"])
+        except (BadSignature, SignatureExpired, Exception):
+            return None
+
+    async def _set_session_cookie(resp: Response, data: dict[str, Any]) -> None:
+        sid = secrets.token_urlsafe(24)
+        expires_at = int(time.time()) + SESSION_MAX_AGE
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                "INSERT OR REPLACE INTO sessions (sid, data_json, expires_at) VALUES (?, ?, ?)",
+                (sid, json.dumps(data), expires_at),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        token = serializer.dumps({"sid": sid})
+        resp.set_cookie(
+            key=SESSION_COOKIE,
+            value=token,
+            max_age=SESSION_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+        )
+
+    def _is_oauth_configured() -> bool:
+        return bool(
+            config.DISCORD_CLIENT_ID
+            and config.DISCORD_CLIENT_SECRET
+            and "your_discord_" not in config.DISCORD_CLIENT_ID
+            and "your_discord_" not in config.DISCORD_CLIENT_SECRET
+        )
+
+    def _invite_url(guild_id: str = "") -> str:
+        cid = config.DISCORD_CLIENT_ID if _is_oauth_configured() else "0"
+        base = f"https://discord.com/oauth2/authorize?client_id={cid}&permissions=268823632&scope=bot+applications.commands"
+        if guild_id:
+            base += f"&guild_id={guild_id}&disable_guild_select=true"
+        return base
+
+    async def _require_user(request: Request) -> dict[str, Any]:
+        sess = await _get_session(request)
+        if not sess or "user" not in sess:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        return sess
+
+    async def _require_guild_access(request: Request, guild_id: str) -> dict[str, Any]:
+        sess = await _require_user(request)
+        guild_ids = {str(g["id"]) for g in sess.get("guilds", [])}
+        if str(guild_id) not in guild_ids:
+            raise HTTPException(status_code=403, detail="No permission for this server")
+        return sess
+
+    async def _ensure_demo_seed() -> dict[str, Any]:
+        demo_gid = "200200000000000001"
+        await db.ensure_guild(demo_gid, "2002store Official", "", 1280)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT COUNT(*) AS c FROM tickets WHERE guild_id = ?", (demo_gid,))
+            if (await cur.fetchone())["c"] == 0:
+                now = int(time.time())
+                await conn.execute(
+                    """INSERT INTO panels (guild_id, title, description, color, footer, style, category_ids_json, created_at)
+                       VALUES (?, ?, ?, ?, ?, 'buttons', '[1]', ?)""",
+                    (demo_gid, "2002store Support Center", "Click a button below to open a support ticket with our team.", "#e11d48", "2002store Ticket Tool", now),
+                )
+                await conn.execute(
+                    """INSERT INTO tickets (guild_id, ticket_number, channel_id, category_id, opener_id, opener_name, subject, status, claimer_id, claimer_name, created_at, first_staff_reply_at, closed_at, last_activity_at, message_count, rating, rating_feedback)
+                       VALUES (?, 1, '1001', 1, '999001', 'DemoCustomer', 'Order #2002-8812 Verification', 'open', '999000', '2002store Admin', ?, ?, 0, ?, 4, 0, '')""",
+                    (demo_gid, now - 3600, now - 3420, now - 300),
+                )
+                await conn.execute(
+                    """INSERT INTO messages (ticket_id, author_id, author_name, is_staff, is_bot, content, created_at)
+                       VALUES (1, '999001', 'DemoCustomer', 0, 0, 'สวัสดีครับ ต้องการสอบถามเรื่องออเดอร์ #2002-8812 ครับ', ?),
+                              (1, '999000', '2002store Admin', 1, 0, 'สวัสดีครับแอดมิน 2002store รับเรื่องแล้วครับ ขอตรวจสอบสักครู่นะครับ', ?)""",
+                    (now - 3600, now - 3420),
+                )
+                await conn.execute(
+                    "INSERT OR IGNORE INTO tags (guild_id, name, content, created_by, created_at) VALUES (?, 'welcome', 'สวัสดีครับ {user} ยินดีต้อนรับสู่ {server} Ticket #{ticket_num} ครับ!', '2002store Admin', ?)",
+                    (demo_gid, now),
+                )
+                await conn.execute(
+                    "INSERT INTO auto_replies (guild_id, keyword, match_type, response, enabled, created_at) VALUES (?, 'ราคา', 'contains', 'สามารถดูรายการสินค้าและราคาได้ที่เว็บไซต์หลักของ 2002store ได้เลยครับ!', 1, ?)",
+                    (demo_gid, now),
+                )
+                await conn.execute("UPDATE guilds SET ticket_counter = 1 WHERE guild_id = ?", (demo_gid,))
+                await conn.commit()
+        finally:
+            await conn.close()
+        return {
+            "user": {"id": "999000", "username": "2002store Admin", "avatar": ""},
+            "guilds": [{"id": demo_gid, "name": "2002store Official", "icon": "", "permissions": 8}],
+            "demo": True,
+        }
+
+    # ---------------- AUTH ROUTES ----------------
+    @app.get("/auth/login")
+    async def auth_login(request: Request, next: str = "/servers") -> Response:
+        if not _is_oauth_configured():
+            if config.ALLOW_DEV_LOGIN:
+                sess = await _ensure_demo_seed()
+                resp = RedirectResponse(url=next or "/servers", status_code=302)
+                await _set_session_cookie(resp, sess)
+                return resp
+            raise HTTPException(status_code=500, detail="Discord OAuth2 is not configured in .env")
+
+        state = secrets.token_urlsafe(16)
+        params = urlencode({
+            "client_id": config.DISCORD_CLIENT_ID,
+            "redirect_uri": config.DISCORD_REDIRECT_URI,
+            "response_type": "code",
+            "scope": "identify guilds",
+            "state": f"{state}|{next}",
+        })
+        resp = RedirectResponse(url=f"https://discord.com/oauth2/authorize?{params}", status_code=302)
+        resp.set_cookie("2002_oauth_state", state, max_age=600, httponly=True, samesite="lax")
+        return resp
+
+    @app.get("/auth/callback")
+    async def auth_callback(request: Request, code: str = "", state: str = "") -> Response:
+        if not code:
+            return RedirectResponse(url="/", status_code=302)
+        expected_state = request.cookies.get("2002_oauth_state", "")
+        raw_state, _, next_url = state.partition("|")
+        if not expected_state or raw_state != expected_state:
+            raise HTTPException(status_code=403, detail="Invalid OAuth2 CSRF state")
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            token_resp = await client.post(
+                "https://discord.com/api/v10/oauth2/token",
+                data={
+                    "client_id": config.DISCORD_CLIENT_ID,
+                    "client_secret": config.DISCORD_CLIENT_SECRET,
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": config.DISCORD_REDIRECT_URI,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            if token_resp.status_code != 200:
+                raise HTTPException(status_code=400, detail="Failed to exchange Discord OAuth2 code")
+            access_token = token_resp.json()["access_token"]
+            headers = {"Authorization": f"Bearer {access_token}"}
+            user_resp = await client.get("https://discord.com/api/v10/users/@me", headers=headers)
+            guilds_resp = await client.get("https://discord.com/api/v10/users/@me/guilds", headers=headers)
+
+        u = user_resp.json()
+        raw_guilds = guilds_resp.json() if guilds_resp.status_code == 200 else []
+        manageable = []
+        for g in raw_guilds:
+            perms = int(g.get("permissions", 0))
+            if g.get("owner") or (perms & 0x8) or (perms & 0x20):
+                manageable.append({
+                    "id": g["id"],
+                    "name": g["name"],
+                    "icon": f"https://cdn.discordapp.com/icons/{g['id']}/{g['icon']}.png" if g.get("icon") else "",
+                    "permissions": perms,
+                })
+
+        avatar_url = f"https://cdn.discordapp.com/avatars/{u['id']}/{u['avatar']}.png" if u.get("avatar") else ""
+        sess = {
+            "user": {"id": u["id"], "username": u.get("global_name") or u["username"], "avatar": avatar_url},
+            "guilds": manageable,
+            "demo": False,
+        }
+        resp = RedirectResponse(url=next_url or "/servers", status_code=302)
+        resp.delete_cookie("2002_oauth_state")
+        await _set_session_cookie(resp, sess)
+        return resp
+
+    @app.get("/auth/logout")
+    async def auth_logout() -> Response:
+        resp = RedirectResponse(url="/", status_code=302)
+        resp.delete_cookie(SESSION_COOKIE)
+        return resp
+
+    # ---------------- HTML PAGES ----------------
+    async def _base_ctx(request: Request) -> dict[str, Any]:
+        sess = await _get_session(request)
+        return {
+            "request": request,
+            "bot_name": config.BOT_NAME,
+            "bot_full_name": config.BOT_FULL_NAME,
+            "user": sess["user"] if sess else None,
+            "is_demo": sess.get("demo", False) if sess else False,
+            "invite_url": _invite_url(),
+            "support_invite": config.SUPPORT_SERVER_INVITE,
+            "oauth_configured": _is_oauth_configured(),
+        }
+
+    async def _live_stats() -> dict[str, Any]:
+        stats = await db.get_global_stats()
+        online = bool(bot_instance and bot_instance.is_ready())
+        if online:
+            stats["servers"] = len(bot_instance.guilds)
+            stats["members"] = sum((g.member_count or 0) for g in bot_instance.guilds)
+        stats["online"] = online
+        return stats
+
+    @app.get("/", response_class=HTMLResponse)
+    async def page_home(request: Request) -> Response:
+        stats = await _live_stats()
+        ctx = await _base_ctx(request)
+        ctx.update({"stats": stats, "bot_online": stats["online"]})
+        return templates.TemplateResponse(request, "home.html", ctx)
+
+    @app.get("/servers", response_class=HTMLResponse)
+    async def page_servers(request: Request) -> Response:
+        sess = await _get_session(request)
+        if not sess:
+            return RedirectResponse(url="/?next=%2Fservers", status_code=302)
+
+        bot_guild_ids = {str(g.id) for g in bot_instance.guilds} if (bot_instance and bot_instance.is_ready()) else set()
+        servers = []
+        for g in sess.get("guilds", []):
+            gid = str(g["id"])
+            bot_in = gid in bot_guild_ids or sess.get("demo", False)
+            servers.append({
+                "id": gid,
+                "name": g["name"],
+                "icon": g.get("icon", ""),
+                "bot_in": bot_in,
+                "invite_url": _invite_url(gid),
+            })
+
+        ctx = await _base_ctx(request)
+        ctx.update({"servers": servers})
+        return templates.TemplateResponse(request, "servers.html", ctx)
+
+    @app.get("/servers/{guild_id}", response_class=HTMLResponse)
+    async def page_server_dashboard(request: Request, guild_id: str) -> Response:
+        sess = await _get_session(request)
+        if not sess:
+            return RedirectResponse(url=f"/auth/login?next=/servers/{guild_id}", status_code=302)
+        await _require_guild_access(request, guild_id)
+        guild_meta = next((g for g in sess["guilds"] if str(g["id"]) == str(guild_id)), {"name": "Server", "icon": ""})
+        await db.ensure_guild(guild_id, guild_meta["name"], guild_meta.get("icon", ""))
+
+        ctx = await _base_ctx(request)
+        ctx.update({"guild_id": guild_id, "guild_meta": guild_meta})
+        return templates.TemplateResponse(request, "dashboard.html", ctx)
+
+    @app.get("/tickets", response_class=HTMLResponse)
+    async def page_my_tickets(request: Request) -> Response:
+        sess = await _get_session(request)
+        if not sess:
+            return RedirectResponse(url="/auth/login?next=/tickets", status_code=302)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """SELECT t.*, g.name AS guild_name, c.name AS category_name
+                   FROM tickets t
+                   LEFT JOIN guilds g ON t.guild_id = g.guild_id
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.opener_id = ?
+                   ORDER BY t.created_at DESC LIMIT 100""",
+                (str(sess["user"]["id"]),),
+            )
+            tickets = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        ctx = await _base_ctx(request)
+        ctx.update({"tickets": tickets})
+        return templates.TemplateResponse(request, "my_tickets.html", ctx)
+
+    @app.get("/tickets/{ticket_id}", response_class=HTMLResponse)
+    async def page_ticket_detail(request: Request, ticket_id: int) -> Response:
+        sess = await _require_user(request)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """SELECT t.*, g.name AS guild_name, g.fivem_enabled, c.name AS category_name
+                   FROM tickets t
+                   LEFT JOIN guilds g ON t.guild_id = g.guild_id
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.id = ?""",
+                (ticket_id,),
+            )
+            ticket = await cur.fetchone()
+            if not ticket:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            ticket = dict(ticket)
+
+            guild_ids = {str(g["id"]) for g in sess.get("guilds", [])}
+            is_staff = str(ticket["guild_id"]) in guild_ids
+            if not is_staff and str(ticket["opener_id"]) != str(sess["user"]["id"]):
+                raise HTTPException(status_code=403, detail="Access denied")
+
+            cur = await conn.execute("SELECT * FROM messages WHERE ticket_id = ? ORDER BY created_at ASC", (ticket_id,))
+            messages = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+
+        ctx = await _base_ctx(request)
+        ctx.update({"ticket": ticket, "messages": messages, "is_staff": is_staff})
+        return templates.TemplateResponse(request, "ticket_detail.html", ctx)
+
+    @app.get("/terms", response_class=HTMLResponse)
+    async def page_terms(request: Request) -> Response:
+        return templates.TemplateResponse(request, "legal.html", {**await _base_ctx(request), "doc_type": "terms"})
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    async def page_privacy(request: Request) -> Response:
+        return templates.TemplateResponse(request, "legal.html", {**await _base_ctx(request), "doc_type": "privacy"})
+
+    # ---------------- REST API ----------------
+    @app.get("/api/stats")
+    async def api_stats() -> JSONResponse:
+        return JSONResponse(await _live_stats())
+
+    @app.get("/api/guilds/{guild_id}/discord-meta")
+    async def api_discord_meta(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        channels, categories, roles, emojis = [], [], [], []
+        if bot_instance and bot_instance.is_ready() and guild_id.isdigit():
+            guild = bot_instance.get_guild(int(guild_id))
+            if guild:
+                channels = [{"id": str(c.id), "name": c.name} for c in guild.text_channels]
+                categories = [{"id": str(c.id), "name": c.name} for c in guild.categories]
+                roles = [{"id": str(r.id), "name": r.name} for r in guild.roles if not r.is_default()]
+                emojis = [
+                    {
+                        "id": str(e.id),
+                        "name": e.name,
+                        "animated": e.animated,
+                        "tag": f"<{'a' if e.animated else ''}:{e.name}:{e.id}>",
+                        "url": str(e.url),
+                    }
+                    for e in guild.emojis
+                ]
+        return JSONResponse({"channels": channels, "categories": categories, "roles": roles, "emojis": emojis, "bot_online": bool(bot_instance and bot_instance.is_ready())})
+
+    @app.post("/api/bot/sync-logo")
+    async def api_sync_bot_logo(request: Request) -> JSONResponse:
+        await _require_user(request)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        logo_path = config.BASE_DIR / "web" / "static" / "img" / "2002-logo.jpg"
+        if not logo_path.exists():
+            raise HTTPException(status_code=404, detail="2002-logo.jpg not found")
+        try:
+            await bot_instance.user.edit(avatar=logo_path.read_bytes())
+            return JSONResponse({"ok": True})
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/guilds/{guild_id}/overview")
+    async def api_overview(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        data = await db.get_guild_analytics(guild_id)
+        return JSONResponse(data)
+
+    # Categories
+    @app.get("/api/guilds/{guild_id}/categories")
+    async def api_list_categories(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM categories WHERE guild_id = ? ORDER BY id ASC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/categories")
+    async def api_save_category(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        cat_id = body.get("id")
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            if cat_id:
+                await conn.execute(
+                    """UPDATE categories SET name=?, emoji=?, description=?, support_role_ids_json=?, allowed_role_ids_json=?,
+                       discord_category_id=?, channel_naming=?, welcome_message=?, questions_json=?
+                       WHERE id=? AND guild_id=?""",
+                    (
+                        body["name"], body.get("emoji", "🎫"), body.get("description", ""),
+                        json.dumps(body.get("support_role_ids", [])),
+                        json.dumps(body.get("allowed_role_ids", [])),
+                        body.get("discord_category_id", ""), body.get("channel_naming", "ticket-{num}"),
+                        body.get("welcome_message", ""), json.dumps(body.get("questions", [])),
+                        cat_id, guild_id,
+                    ),
+                )
+            else:
+                cur = await conn.execute(
+                    """INSERT INTO categories (guild_id, name, emoji, description, support_role_ids_json, allowed_role_ids_json, discord_category_id, channel_naming, welcome_message, questions_json, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        guild_id, body["name"], body.get("emoji", "🎫"), body.get("description", ""),
+                        json.dumps(body.get("support_role_ids", [])),
+                        json.dumps(body.get("allowed_role_ids", [])),
+                        body.get("discord_category_id", ""), body.get("channel_naming", "ticket-{num}"),
+                        body.get("welcome_message", ""), json.dumps(body.get("questions", [])), now,
+                    ),
+                )
+                cat_id = cur.lastrowid
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "save_category", body["name"])
+        return JSONResponse({"ok": True, "id": cat_id})
+
+    @app.delete("/api/guilds/{guild_id}/categories/{cat_id}")
+    async def api_delete_category(request: Request, guild_id: str, cat_id: int) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM categories WHERE id = ? AND guild_id = ?", (cat_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "delete_category", f"ID {cat_id}")
+        return JSONResponse({"ok": True})
+
+    # Panels
+    @app.get("/api/guilds/{guild_id}/panels")
+    async def api_list_panels(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM panels WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/panels")
+    async def api_save_panel(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        panel_id = body.get("id")
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            if panel_id:
+                await conn.execute(
+                    """UPDATE panels SET title=?, description=?, color=?, footer=?, footer_icon_url=?, image_url=?, thumbnail_url=?, style=?, category_ids_json=?
+                       WHERE id=? AND guild_id=?""",
+                    (
+                        body["title"], body.get("description", ""), body.get("color", "#e11d48"),
+                        body.get("footer", "2002store Ticket Tool"), body.get("footer_icon_url", ""), body.get("image_url", ""),
+                        body.get("thumbnail_url", ""), body.get("style", "buttons"),
+                        json.dumps(body.get("category_ids", [])), panel_id, guild_id,
+                    ),
+                )
+            else:
+                cur = await conn.execute(
+                    """INSERT INTO panels (guild_id, title, description, color, footer, footer_icon_url, image_url, thumbnail_url, style, category_ids_json, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        guild_id, body["name"] if "name" in body else body["title"], body.get("description", ""), body.get("color", "#e11d48"),
+                        body.get("footer", "2002store Ticket Tool"), body.get("footer_icon_url", ""), body.get("image_url", ""),
+                        body.get("thumbnail_url", ""), body.get("style", "buttons"),
+                        json.dumps(body.get("category_ids", [])), now,
+                    ),
+                )
+                panel_id = cur.lastrowid
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "save_panel", body["title"])
+        return JSONResponse({"ok": True, "id": panel_id})
+
+    @app.post("/api/guilds/{guild_id}/panels/{panel_id}/send")
+    async def api_send_panel(request: Request, guild_id: str, panel_id: int) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        channel_id = str(body.get("channel_id", "")).strip()
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline. Set DISCORD_BOT_TOKEN in .env and restart.")
+        ok, msg = await bot_instance.send_panel_to_channel(panel_id, channel_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "send_panel", f"Panel {panel_id} -> #{channel_id}")
+        return JSONResponse({"ok": True, "message_id": msg})
+
+    @app.delete("/api/guilds/{guild_id}/panels/{panel_id}")
+    async def api_delete_panel(request: Request, guild_id: str, panel_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM panels WHERE id = ? AND guild_id = ?", (panel_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    # Tickets
+    @app.get("/api/guilds/{guild_id}/tickets")
+    async def api_list_tickets(request: Request, guild_id: str, status: str = "all") -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            if status in ("open", "closed"):
+                cur = await conn.execute(
+                    """SELECT t.*, c.name AS category_name FROM tickets t
+                       LEFT JOIN categories c ON t.category_id = c.id
+                       WHERE t.guild_id = ? AND t.status = ? ORDER BY t.created_at DESC LIMIT 100""",
+                    (guild_id, status),
+                )
+            else:
+                cur = await conn.execute(
+                    """SELECT t.*, c.name AS category_name FROM tickets t
+                       LEFT JOIN categories c ON t.category_id = c.id
+                       WHERE t.guild_id = ? ORDER BY t.created_at DESC LIMIT 100""",
+                    (guild_id,),
+                )
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    async def _require_ticket_access(request: Request, ticket_id: int, staff_only: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+        sess = await _require_user(request)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+            row = await cur.fetchone()
+        finally:
+            await conn.close()
+        if not row:
+            raise HTTPException(status_code=404, detail="Ticket not found")
+        ticket = dict(row)
+        guild_ids = {str(g["id"]) for g in sess.get("guilds", [])}
+        is_staff = str(ticket["guild_id"]) in guild_ids
+        if staff_only and not is_staff:
+            raise HTTPException(status_code=403, detail="Staff permission required")
+        if not is_staff and str(ticket["opener_id"]) != str(sess["user"]["id"]):
+            raise HTTPException(status_code=403, detail="Access denied")
+        return sess, ticket
+
+    @app.post("/api/tickets/{ticket_id}/reply")
+    async def api_ticket_reply(request: Request, ticket_id: int) -> JSONResponse:
+        sess, _ = await _require_ticket_access(request, ticket_id, staff_only=True)
+        body = await request.json()
+        content = str(body.get("content", "")).strip()
+        if not content:
+            raise HTTPException(status_code=400, detail="Message cannot be empty")
+        if bot_instance and bot_instance.is_ready():
+            ok, msg = await bot_instance.send_staff_reply_from_web(ticket_id, sess["user"]["id"], sess["user"]["username"], content)
+            if not ok:
+                raise HTTPException(status_code=400, detail=msg)
+        else:
+            conn = await db.get_db()
+            try:
+                now = int(time.time())
+                await conn.execute(
+                    "INSERT INTO messages (ticket_id, author_id, author_name, is_staff, is_bot, content, created_at) VALUES (?, ?, ?, 1, 0, ?, ?)",
+                    (ticket_id, sess["user"]["id"], f"{sess['user']['username']} (Web)", content, now),
+                )
+                await conn.execute("UPDATE tickets SET last_activity_at = ?, message_count = message_count + 1 WHERE id = ?", (now, ticket_id))
+                await conn.commit()
+            finally:
+                await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/tickets/{ticket_id}/close")
+    async def api_ticket_close(request: Request, ticket_id: int) -> JSONResponse:
+        sess, _ = await _require_ticket_access(request, ticket_id, staff_only=True)
+        body = await request.json()
+        reason = body.get("reason", "Closed from 2002store Dashboard")
+        if bot_instance and bot_instance.is_ready():
+            ok = await bot_instance.close_ticket(ticket_id, sess["user"]["id"], sess["user"]["username"], reason)
+        else:
+            conn = await db.get_db()
+            try:
+                await conn.execute(
+                    "UPDATE tickets SET status = 'closed', closer_id = ?, closer_name = ?, close_reason = ?, closed_at = ? WHERE id = ?",
+                    (sess["user"]["id"], sess["user"]["username"], reason, int(time.time()), ticket_id),
+                )
+                await conn.commit()
+                ok = True
+            finally:
+                await conn.close()
+        return JSONResponse({"ok": ok})
+
+    @app.post("/api/tickets/{ticket_id}/claim")
+    async def api_ticket_claim(request: Request, ticket_id: int) -> JSONResponse:
+        sess, _ = await _require_ticket_access(request, ticket_id, staff_only=True)
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                "UPDATE tickets SET claimer_id = ?, claimer_name = ? WHERE id = ?",
+                (sess["user"]["id"], sess["user"]["username"], ticket_id),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.get("/api/tickets/{ticket_id}/transcript.html")
+    async def api_ticket_transcript(request: Request, ticket_id: int) -> Response:
+        await _require_ticket_access(request, ticket_id, staff_only=False)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """SELECT t.*, g.name AS guild_name, c.name AS category_name
+                   FROM tickets t
+                   LEFT JOIN guilds g ON t.guild_id = g.guild_id
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.id = ?""",
+                (ticket_id,),
+            )
+            ticket = await cur.fetchone()
+            if not ticket:
+                raise HTTPException(status_code=404, detail="Ticket not found")
+            ticket = dict(ticket)
+            cur = await conn.execute("SELECT * FROM messages WHERE ticket_id = ? ORDER BY created_at ASC", (ticket_id,))
+            msgs = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        html_str = render_html_transcript(ticket, ticket.get("guild_name") or "Server", ticket.get("category_name") or "Support", msgs)
+        return Response(
+            content=html_str,
+            media_type="text/html",
+            headers={"Content-Disposition": f'attachment; filename="ticket-{ticket["ticket_number"]}.html"'},
+        )
+
+    # Tags
+    @app.get("/api/guilds/{guild_id}/tags")
+    async def api_list_tags(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tags WHERE guild_id = ? ORDER BY name ASC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/tags")
+    async def api_save_tag(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO tags (guild_id, name, content, created_by, created_at)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(guild_id, name) DO UPDATE SET content = excluded.content""",
+                (guild_id, body["name"].strip(), body["content"], sess["user"]["username"], int(time.time())),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/guilds/{guild_id}/tags/{tag_id}")
+    async def api_delete_tag(request: Request, guild_id: str, tag_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM tags WHERE id = ? AND guild_id = ?", (tag_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    # Auto-replies
+    @app.get("/api/guilds/{guild_id}/auto-replies")
+    async def api_list_autoreplies(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM auto_replies WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/auto-replies")
+    async def api_save_autoreply(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                "INSERT INTO auto_replies (guild_id, keyword, match_type, response, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+                (guild_id, body["keyword"].strip(), body.get("match_type", "contains"), body["response"], int(time.time())),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/guilds/{guild_id}/auto-replies/{ar_id}")
+    async def api_delete_autoreply(request: Request, guild_id: str, ar_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM auto_replies WHERE id = ? AND guild_id = ?", (ar_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    # Blacklist
+    @app.get("/api/guilds/{guild_id}/blacklist")
+    async def api_list_blacklist(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM blacklist WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/blacklist")
+    async def api_add_blacklist(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO blacklist (guild_id, user_id, username, reason, added_by, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(guild_id, user_id) DO UPDATE SET reason = excluded.reason""",
+                (guild_id, str(body["user_id"]).strip(), body.get("username", ""), body.get("reason", ""), sess["user"]["username"], int(time.time())),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "blacklist_add", str(body["user_id"]))
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/guilds/{guild_id}/blacklist/{bl_id}")
+    async def api_delete_blacklist(request: Request, guild_id: str, bl_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM blacklist WHERE id = ? AND guild_id = ?", (bl_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    # Settings & Audit Logs
+    @app.get("/api/guilds/{guild_id}/settings")
+    async def api_get_settings(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM guilds WHERE guild_id = ?", (guild_id,))
+            row = dict(await cur.fetchone())
+        finally:
+            await conn.close()
+        return JSONResponse(row)
+
+    @app.post("/api/guilds/{guild_id}/settings")
+    async def api_save_settings(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """UPDATE guilds SET log_channel_id=?, transcript_channel_id=?, max_tickets_per_user=?,
+                   auto_close_hours=?, lock_to_claimer=?, dm_rating_enabled=?, fivem_enabled=?,
+                   fivem_endpoint=?, fivem_secret=?, updated_at=? WHERE guild_id=?""",
+                (
+                    body.get("log_channel_id", ""),
+                    body.get("transcript_channel_id", ""),
+                    int(body.get("max_tickets_per_user", 3)),
+                    int(body.get("auto_close_hours", 0)),
+                    1 if body.get("lock_to_claimer") else 0,
+                    1 if body.get("dm_rating_enabled", True) else 0,
+                    1 if body.get("fivem_enabled") else 0,
+                    body.get("fivem_endpoint", ""),
+                    body.get("fivem_secret", ""),
+                    int(time.time()),
+                    guild_id,
+                ),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "update_settings", "Updated server settings")
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/fivem")
+    async def api_fivem_action(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        body = await request.json()
+        if not bot_instance:
+            raise HTTPException(status_code=503, detail="Bot engine not running")
+        ok, res = await bot_instance.execute_fivem_action(
+            guild_id,
+            body.get("ticket_id"),
+            sess["user"]["id"],
+            sess["user"]["username"],
+            body["action"],
+            body["target_player"],
+            body.get("params", {}),
+        )
+        return JSONResponse({"ok": ok, "result": res})
+
+    @app.get("/api/guilds/{guild_id}/audit-logs")
+    async def api_audit_logs(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM audit_logs WHERE guild_id = ? ORDER BY created_at DESC LIMIT 50", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    return app

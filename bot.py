@@ -1,0 +1,933 @@
+import asyncio
+import io
+import json
+import time
+from typing import Any, Optional
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+import httpx
+
+import config
+import db
+from transcript import render_html_transcript
+
+
+def _parse_emoji(raw: str) -> Any:
+    val = (raw or "").strip()
+    if not val:
+        return "🎫"
+    try:
+        pe = discord.PartialEmoji.from_str(val)
+        return pe if (pe.id or pe.name) else "🎫"
+    except Exception:
+        return "🎫"
+
+
+def _format_vars(text: str, *, user: Optional[discord.abc.User] = None, ticket_num: int = 0,
+                 category_name: str = "", server_name: str = "", claimer_name: str = "") -> str:
+    replacements = {
+        "{user}": user.mention if user else "@user",
+        "{username}": user.display_name if user else "user",
+        "{ticket_num}": f"{ticket_num:04d}",
+        "{category}": category_name,
+        "{server}": server_name,
+        "{claimer}": claimer_name or "Unclaimed",
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, str(v))
+    return text
+
+
+def _is_staff_member(member: discord.Member, support_role_ids: list[str]) -> bool:
+    if member.guild_permissions.administrator or member.guild_permissions.manage_channels:
+        return True
+    member_roles = {str(r.id) for r in member.roles}
+    return any(rid in member_roles for rid in support_role_ids)
+
+
+class TicketFormModal(discord.ui.Modal):
+    def __init__(self, bot: "Store2002Bot", category: dict[str, Any], questions: list[dict[str, Any]]):
+        super().__init__(title=f"{category['name'][:35]} - Ticket Form")
+        self.bot = bot
+        self.category = category
+        self.questions = questions[:5]
+        self.inputs: list[tuple[str, discord.ui.TextInput]] = []
+
+        for q in self.questions:
+            style = discord.TextStyle.paragraph if q.get("style") == "paragraph" else discord.TextStyle.short
+            ti = discord.ui.TextInput(
+                label=str(q.get("label", "Question"))[:45],
+                placeholder=str(q.get("placeholder", ""))[:100] or None,
+                style=style,
+                required=bool(q.get("required", False)),
+                max_length=1000,
+            )
+            self.inputs.append((str(q.get("label", "Question")), ti))
+            self.add_item(ti)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        answers = [{"question": label, "answer": ti.value} for label, ti in self.inputs]
+        await self.bot.create_ticket_from_interaction(interaction, self.category, answers)
+
+
+class CloseReasonModal(discord.ui.Modal, title="Close Ticket / ปิด Ticket"):
+    reason = discord.ui.TextInput(
+        label="Close Reason / เหตุผลในการปิด",
+        placeholder="Resolved / แก้ไขปัญหาเรียบร้อยแล้ว",
+        required=False,
+        max_length=300,
+    )
+
+    def __init__(self, bot: "Store2002Bot", ticket_id: int):
+        super().__init__()
+        self.bot = bot
+        self.ticket_id = ticket_id
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message("🔒 Closing ticket and generating transcript...", ephemeral=True)
+        await self.bot.close_ticket(
+            self.ticket_id,
+            closer_id=str(interaction.user.id),
+            closer_name=interaction.user.display_name,
+            reason=self.reason.value or "Closed by staff/user",
+        )
+
+
+class RatingFeedbackModal(discord.ui.Modal, title="2002store · Feedback"):
+    feedback = discord.ui.TextInput(
+        label="Additional feedback (optional)",
+        placeholder="Tell us how our support team did...",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=500,
+    )
+
+    def __init__(self, ticket_id: int, stars: int):
+        super().__init__()
+        self.ticket_id = ticket_id
+        self.stars = stars
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                "UPDATE tickets SET rating = ?, rating_feedback = ? WHERE id = ?",
+                (self.stars, self.feedback.value or "", self.ticket_id),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        await interaction.response.send_message(
+            f"⭐ Thank you! You rated this ticket **{self.stars}/5**.", ephemeral=True
+        )
+
+
+class TicketControlView(discord.ui.View):
+    def __init__(self, bot: "Store2002Bot"):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(label="Claim", style=discord.ButtonStyle.primary, emoji="🙋", custom_id="2002_ticket_claim")
+    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE channel_id = ? AND status = 'open'", (str(interaction.channel_id),))
+            ticket = await cur.fetchone()
+            if not ticket:
+                await interaction.response.send_message("Ticket not found or already closed.", ephemeral=True)
+                return
+            ticket = dict(ticket)
+            cur = await conn.execute("SELECT * FROM categories WHERE id = ?", (ticket["category_id"],))
+            cat = await cur.fetchone()
+            support_roles = json.loads(cat["support_role_ids_json"]) if cat else []
+            if not _is_staff_member(interaction.user, support_roles):
+                await interaction.response.send_message("Only support staff can claim tickets.", ephemeral=True)
+                return
+
+            if ticket["claimer_id"] == str(interaction.user.id):
+                await conn.execute("UPDATE tickets SET claimer_id = '', claimer_name = '' WHERE id = ?", (ticket["id"],))
+                await conn.commit()
+                await interaction.response.send_message(f"🔓 {interaction.user.mention} unclaimed this ticket.")
+                return
+
+            await conn.execute(
+                "UPDATE tickets SET claimer_id = ?, claimer_name = ? WHERE id = ?",
+                (str(interaction.user.id), interaction.user.display_name, ticket["id"]),
+            )
+            cur = await conn.execute("SELECT lock_to_claimer FROM guilds WHERE guild_id = ?", (str(interaction.guild_id),))
+            g_row = await cur.fetchone()
+            await conn.commit()
+
+            if g_row and g_row["lock_to_claimer"] and isinstance(interaction.channel, discord.TextChannel):
+                for rid in support_roles:
+                    role = interaction.guild.get_role(int(rid))
+                    if role:
+                        await interaction.channel.set_permissions(role, view_channel=True, send_messages=False)
+                await interaction.channel.set_permissions(interaction.user, view_channel=True, send_messages=True)
+
+            await interaction.response.send_message(f"🙋 Ticket claimed by {interaction.user.mention}!")
+        finally:
+            await conn.close()
+
+    @discord.ui.button(label="Transcript", style=discord.ButtonStyle.secondary, emoji="📄", custom_id="2002_ticket_transcript")
+    async def transcript_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE channel_id = ?", (str(interaction.channel_id),))
+            ticket = await cur.fetchone()
+            if not ticket:
+                await interaction.response.send_message("Ticket not found.", ephemeral=True)
+                return
+            ticket = dict(ticket)
+            cur = await conn.execute("SELECT * FROM messages WHERE ticket_id = ? ORDER BY created_at ASC", (ticket["id"],))
+            msgs = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT name FROM categories WHERE id = ?", (ticket["category_id"],))
+            cat = await cur.fetchone()
+            html_str = render_html_transcript(
+                ticket,
+                interaction.guild.name if interaction.guild else "Server",
+                cat["name"] if cat else "Support",
+                msgs,
+            )
+            file = discord.File(io.BytesIO(html_str.encode("utf-8")), filename=f"ticket-{ticket['ticket_number']}.html")
+            await interaction.response.send_message("📄 Here is the current ticket transcript:", file=file, ephemeral=True)
+        finally:
+            await conn.close()
+
+    @discord.ui.button(label="Close", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="2002_ticket_close")
+    async def close_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT id FROM tickets WHERE channel_id = ? AND status = 'open'", (str(interaction.channel_id),))
+            row = await cur.fetchone()
+            if not row:
+                await interaction.response.send_message("Ticket is already closed.", ephemeral=True)
+                return
+            await interaction.response.send_modal(CloseReasonModal(self.bot, row["id"]))
+        finally:
+            await conn.close()
+
+
+class RatingView(discord.ui.View):
+    def __init__(self, ticket_id: int):
+        super().__init__(timeout=None)
+        self.ticket_id = ticket_id
+        for stars in range(1, 6):
+            btn = discord.ui.Button(
+                label=f"{stars} ★",
+                style=discord.ButtonStyle.secondary if stars < 4 else discord.ButtonStyle.success,
+                custom_id=f"2002_rate:{ticket_id}:{stars}",
+            )
+            btn.callback = self._make_cb(stars)
+            self.add_item(btn)
+
+    def _make_cb(self, stars: int):
+        async def callback(interaction: discord.Interaction) -> None:
+            conn = await db.get_db()
+            try:
+                await conn.execute("UPDATE tickets SET rating = ? WHERE id = ?", (stars, self.ticket_id))
+                await conn.commit()
+            finally:
+                await conn.close()
+            await interaction.response.send_modal(RatingFeedbackModal(self.ticket_id, stars))
+        return callback
+
+
+class Store2002Bot(commands.Bot):
+    def __init__(self, privileged: bool = True) -> None:
+        intents = discord.Intents.default()
+        intents.guilds = True
+        intents.members = privileged
+        intents.message_content = privileged
+        super().__init__(command_prefix="!", intents=intents)
+        self._ticket_cooldowns: dict[str, float] = {}
+
+    async def setup_hook(self) -> None:
+        self.add_view(TicketControlView(self))
+        await self._register_commands()
+        self.auto_close_loop.start()
+
+    async def on_ready(self) -> None:
+        print(f"[2002store Bot] Logged in as {self.user} ({len(self.guilds)} guilds)")
+        for g in self.guilds:
+            icon_url = str(g.icon.url) if g.icon else ""
+            await db.ensure_guild(str(g.id), g.name, icon_url, g.member_count or 0)
+        try:
+            await self.tree.sync()
+        except Exception as exc:
+            print(f"[2002store Bot] Slash command sync warning: {exc}")
+        await self.change_presence(
+            activity=discord.Activity(type=discord.ActivityType.watching, name="2002store Tickets")
+        )
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        icon_url = str(guild.icon.url) if guild.icon else ""
+        await db.ensure_guild(str(guild.id), guild.name, icon_url, guild.member_count or 0)
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        if interaction.type == discord.InteractionType.component and interaction.data:
+            cid = interaction.data.get("custom_id", "")
+            if cid.startswith("2002_panel_cat:"):
+                cat_id = int(cid.split(":")[1])
+                await self.handle_open_category(interaction, cat_id)
+                return
+            if cid.startswith("2002_panel_select:"):
+                values = interaction.data.get("values", [])
+                if values:
+                    await self.handle_open_category(interaction, int(values[0]))
+                return
+            if cid.startswith("2002_rate:"):
+                _, t_id, stars = cid.split(":")
+                conn = await db.get_db()
+                try:
+                    await conn.execute("UPDATE tickets SET rating = ? WHERE id = ?", (int(stars), int(t_id)))
+                    await conn.commit()
+                finally:
+                    await conn.close()
+                await interaction.response.send_modal(RatingFeedbackModal(int(t_id), int(stars)))
+                return
+
+    async def handle_open_category(self, interaction: discord.Interaction, cat_id: int) -> None:
+        if not interaction.guild:
+            return
+        cd_key = f"{interaction.guild_id}:{interaction.user.id}"
+        now_m = time.monotonic()
+        last_open = self._ticket_cooldowns.get(cd_key, 0.0)
+        if now_m - last_open < 15.0:
+            wait_s = int(15.0 - (now_m - last_open)) + 1
+            await interaction.response.send_message(
+                f"⏳ Please wait **{wait_s}s** before opening another ticket.",
+                ephemeral=True,
+            )
+            return
+        self._ticket_cooldowns[cd_key] = now_m
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM categories WHERE id = ? AND guild_id = ?", (cat_id, str(interaction.guild_id)))
+            cat = await cur.fetchone()
+            if not cat:
+                await interaction.response.send_message("❌ This ticket category no longer exists.", ephemeral=True)
+                return
+            cat = dict(cat)
+
+            # Allowed opener roles check (empty = anyone can open)
+            allowed_roles = json.loads(cat.get("allowed_role_ids_json") or "[]")
+            if allowed_roles and isinstance(interaction.user, discord.Member):
+                member_role_ids = {str(r.id) for r in interaction.user.roles}
+                if not interaction.user.guild_permissions.administrator and not any(rid in member_role_ids for rid in allowed_roles):
+                    await interaction.response.send_message(
+                        "⛔ คุณไม่มียศที่ได้รับอนุญาตให้เปิด Ticket ในหมวดหมู่นี้ (You do not have the required role to open this ticket).",
+                        ephemeral=True,
+                    )
+                    return
+
+            # Blacklist check
+            cur = await conn.execute("SELECT reason FROM blacklist WHERE guild_id = ? AND user_id = ?", (str(interaction.guild_id), str(interaction.user.id)))
+            bl = await cur.fetchone()
+            if bl:
+                await interaction.response.send_message(
+                    f"⛔ You are blacklisted from opening tickets. Reason: {bl['reason'] or 'No reason provided'}",
+                    ephemeral=True,
+                )
+                return
+
+            # Max tickets check
+            cur = await conn.execute("SELECT max_tickets_per_user FROM guilds WHERE guild_id = ?", (str(interaction.guild_id),))
+            g_row = await cur.fetchone()
+            max_t = g_row["max_tickets_per_user"] if g_row else 3
+            cur = await conn.execute(
+                "SELECT COUNT(*) AS cnt FROM tickets WHERE guild_id = ? AND opener_id = ? AND status = 'open'",
+                (str(interaction.guild_id), str(interaction.user.id)),
+            )
+            open_cnt = (await cur.fetchone())["cnt"]
+            if max_t > 0 and open_cnt >= max_t:
+                await interaction.response.send_message(
+                    f"⚠️ You already have **{open_cnt}** open ticket(s) (max {max_t}). Please close one first.",
+                    ephemeral=True,
+                )
+                return
+        finally:
+            await conn.close()
+
+        questions = json.loads(cat.get("questions_json") or "[]")
+        if questions:
+            await interaction.response.send_modal(TicketFormModal(self, cat, questions))
+        else:
+            await self.create_ticket_from_interaction(interaction, cat, [])
+
+    async def create_ticket_from_interaction(
+        self, interaction: discord.Interaction, category: dict[str, Any], form_answers: list[dict[str, str]]
+    ) -> None:
+        if not interaction.guild:
+            return
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        now = int(time.time())
+
+        conn = await db.get_db()
+        try:
+            await conn.execute("UPDATE guilds SET ticket_counter = ticket_counter + 1 WHERE guild_id = ?", (str(guild.id),))
+            cur = await conn.execute("SELECT ticket_counter FROM guilds WHERE guild_id = ?", (str(guild.id),))
+            ticket_num = (await cur.fetchone())["ticket_counter"]
+            await conn.commit()
+        finally:
+            await conn.close()
+
+        raw_name = category.get("channel_naming") or "ticket-{num}"
+        ch_name = (
+            raw_name.replace("{num}", f"{ticket_num:04d}")
+            .replace("{user}", interaction.user.name.lower()[:12])
+            .replace("{category}", category["name"].lower().replace(" ", "-")[:12])
+        )[:95]
+
+        overwrites: dict[discord.Role | discord.Member, discord.PermissionOverwrite] = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True, attach_files=True),
+            interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True, read_message_history=True),
+        }
+        support_roles = json.loads(category.get("support_role_ids_json") or "[]")
+        role_mentions = []
+        for rid in support_roles:
+            try:
+                role = guild.get_role(int(rid))
+                if role:
+                    overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True, read_message_history=True)
+                    role_mentions.append(role.mention)
+            except Exception:
+                pass
+
+        parent_cat = None
+        if category.get("discord_category_id"):
+            try:
+                parent_cat = guild.get_channel(int(category["discord_category_id"]))
+            except Exception:
+                parent_cat = None
+
+        channel = await guild.create_text_channel(
+            name=ch_name,
+            category=parent_cat if isinstance(parent_cat, discord.CategoryChannel) else None,
+            overwrites=overwrites,
+            reason=f"2002store Ticket #{ticket_num} by {interaction.user}",
+        )
+
+        subject = form_answers[0]["answer"][:120] if form_answers else category["name"]
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """INSERT INTO tickets (
+                    guild_id, ticket_number, channel_id, category_id, opener_id, opener_name, opener_avatar,
+                    subject, form_answers_json, status, created_at, last_activity_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)""",
+                (
+                    str(guild.id),
+                    ticket_num,
+                    str(channel.id),
+                    category["id"],
+                    str(interaction.user.id),
+                    interaction.user.display_name,
+                    str(interaction.user.display_avatar.url),
+                    subject,
+                    json.dumps(form_answers),
+                    now,
+                    now,
+                ),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+
+        welcome = _format_vars(
+            category.get("welcome_message") or "Hello {user}, staff will be with you soon!",
+            user=interaction.user,
+            ticket_num=ticket_num,
+            category_name=category["name"],
+            server_name=guild.name,
+        )
+        embed = discord.Embed(
+            title=f"{category.get('emoji', '🎫')} {category['name']} · #{ticket_num:04d}",
+            description=welcome,
+            color=0xE11D48,
+        )
+        for ans in form_answers:
+            embed.add_field(name=ans["question"][:256], value=(ans["answer"] or "-")[:1024], inline=False)
+        embed.set_footer(text="2002store Ticket Tool")
+
+        ping_str = f"{interaction.user.mention} " + " ".join(role_mentions)
+        await channel.send(content=ping_str.strip(), embed=embed, view=TicketControlView(self))
+        await interaction.followup.send(f"✅ Ticket created: {channel.mention}", ephemeral=True)
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or not message.guild:
+            return
+
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE channel_id = ? AND status = 'open'", (str(message.channel.id),))
+            ticket = await cur.fetchone()
+            now = int(time.time())
+
+            if ticket:
+                ticket = dict(ticket)
+                cur = await conn.execute("SELECT support_role_ids_json FROM categories WHERE id = ?", (ticket["category_id"],))
+                cat = await cur.fetchone()
+                support_roles = json.loads(cat["support_role_ids_json"]) if cat else []
+                is_staff = 1 if (isinstance(message.author, discord.Member) and _is_staff_member(message.author, support_roles) and str(message.author.id) != ticket["opener_id"]) else 0
+
+                atts = [{"filename": a.filename, "url": a.url} for a in message.attachments]
+                await conn.execute(
+                    """INSERT INTO messages (ticket_id, discord_message_id, author_id, author_name, author_avatar, is_staff, is_bot, content, attachments_json, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
+                    (
+                        ticket["id"],
+                        str(message.id),
+                        str(message.author.id),
+                        message.author.display_name,
+                        str(message.author.display_avatar.url),
+                        is_staff,
+                        message.content or "",
+                        json.dumps(atts),
+                        now,
+                    ),
+                )
+                first_reply_sql = ""
+                if is_staff and not ticket["first_staff_reply_at"]:
+                    first_reply_sql = f", first_staff_reply_at = {now}"
+                await conn.execute(
+                    f"UPDATE tickets SET last_activity_at = ?, message_count = message_count + 1{first_reply_sql} WHERE id = ?",
+                    (now, ticket["id"]),
+                )
+                await conn.commit()
+
+            # Keyword auto-replies
+            cur = await conn.execute("SELECT * FROM auto_replies WHERE guild_id = ? AND enabled = 1", (str(message.guild.id),))
+            rules = await cur.fetchall()
+            content_lower = (message.content or "").strip().lower()
+            if content_lower:
+                for rule in rules:
+                    kw = rule["keyword"].strip().lower()
+                    matched = (content_lower == kw) if rule["match_type"] == "exact" else (kw in content_lower)
+                    if matched:
+                        reply_text = _format_vars(
+                            rule["response"],
+                            user=message.author,
+                            ticket_num=ticket["ticket_number"] if ticket else 0,
+                            server_name=message.guild.name,
+                        )
+                        await message.reply(reply_text, mention_author=False)
+                        break
+        finally:
+            await conn.close()
+
+        await self.process_commands(message)
+
+    async def close_ticket(self, ticket_id: int, closer_id: str, closer_name: str, reason: str = "") -> bool:
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+            ticket = await cur.fetchone()
+            if not ticket or ticket["status"] == "closed":
+                return False
+            ticket = dict(ticket)
+
+            await conn.execute(
+                "UPDATE tickets SET status = 'closed', closer_id = ?, closer_name = ?, close_reason = ?, closed_at = ? WHERE id = ?",
+                (closer_id, closer_name, reason, now, ticket_id),
+            )
+            await conn.commit()
+
+            cur = await conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+            ticket = dict(await cur.fetchone())
+            cur = await conn.execute("SELECT * FROM messages WHERE ticket_id = ? ORDER BY created_at ASC", (ticket_id,))
+            msgs = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM guilds WHERE guild_id = ?", (ticket["guild_id"],))
+            guild_row = dict(await cur.fetchone())
+            cur = await conn.execute("SELECT name FROM categories WHERE id = ?", (ticket["category_id"],))
+            cat = await cur.fetchone()
+            cat_name = cat["name"] if cat else "Support"
+        finally:
+            await conn.close()
+
+        html_str = render_html_transcript(ticket, guild_row["name"], cat_name, msgs)
+        guild = self.get_guild(int(ticket["guild_id"])) if ticket["guild_id"].isdigit() else None
+
+        if guild:
+            # Send to transcript/log channel
+            target_ch_id = guild_row.get("transcript_channel_id") or guild_row.get("log_channel_id")
+            if target_ch_id and target_ch_id.isdigit():
+                log_ch = guild.get_channel(int(target_ch_id))
+                if isinstance(log_ch, discord.TextChannel):
+                    embed = discord.Embed(
+                        title=f"🔒 Ticket #{ticket['ticket_number']:04d} Closed",
+                        color=0xE11D48,
+                    )
+                    embed.add_field(name="Opener", value=ticket["opener_name"], inline=True)
+                    embed.add_field(name="Closed By", value=closer_name, inline=True)
+                    embed.add_field(name="Reason", value=reason or "-", inline=False)
+                    file = discord.File(io.BytesIO(html_str.encode("utf-8")), filename=f"ticket-{ticket['ticket_number']}.html")
+                    await log_ch.send(embed=embed, file=file)
+
+            # DM opener with transcript & rating
+            if guild_row.get("dm_rating_enabled", 1) and ticket["opener_id"].isdigit():
+                try:
+                    opener = guild.get_member(int(ticket["opener_id"])) or await self.fetch_user(int(ticket["opener_id"]))
+                    if opener:
+                        dm_embed = discord.Embed(
+                            title=f"Your ticket #{ticket['ticket_number']:04d} in {guild.name} was closed",
+                            description=f"**Reason:** {reason or 'No reason provided'}\n\nPlease rate your support experience below!",
+                            color=0xE11D48,
+                        )
+                        dm_file = discord.File(io.BytesIO(html_str.encode("utf-8")), filename=f"ticket-{ticket['ticket_number']}.html")
+                        await opener.send(embed=dm_embed, file=dm_file, view=RatingView(ticket_id))
+                except Exception:
+                    pass
+
+            # Delete ticket channel
+            if ticket["channel_id"] and ticket["channel_id"].isdigit():
+                ch = guild.get_channel(int(ticket["channel_id"]))
+                if isinstance(ch, discord.TextChannel):
+                    try:
+                        await ch.send("🔒 Ticket closed. This channel will be deleted in 5 seconds...")
+                        await asyncio.sleep(5)
+                        await ch.delete(reason=f"Ticket #{ticket['ticket_number']} closed")
+                    except Exception:
+                        pass
+        return True
+
+    async def send_panel_to_channel(self, panel_id: int, channel_id: str) -> tuple[bool, str]:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM panels WHERE id = ?", (panel_id,))
+            panel = await cur.fetchone()
+            if not panel:
+                return False, "Panel not found"
+            panel = dict(panel)
+            cat_ids = json.loads(panel.get("category_ids_json") or "[]")
+            if not cat_ids:
+                cur = await conn.execute("SELECT * FROM categories WHERE guild_id = ?", (panel["guild_id"],))
+            else:
+                placeholders = ",".join("?" for _ in cat_ids)
+                cur = await conn.execute(f"SELECT * FROM categories WHERE id IN ({placeholders})", cat_ids)
+            cats = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+
+        if not cats:
+            return False, "No categories selected for this panel"
+        if not channel_id.isdigit():
+            return False, "Invalid channel ID"
+
+        channel = self.get_channel(int(channel_id))
+        if not isinstance(channel, discord.TextChannel):
+            return False, "Bot cannot find that text channel (make sure the bot is online & in the server)"
+
+        color_int = int((panel.get("color") or "#e11d48").lstrip("#"), 16)
+        embed = discord.Embed(
+            title=panel["title"],
+            description=panel.get("description") or "Click below to open a support ticket.",
+            color=color_int,
+        )
+        if panel.get("footer"):
+            embed.set_footer(text=panel["footer"], icon_url=panel.get("footer_icon_url") or None)
+        if panel.get("image_url"):
+            embed.set_image(url=panel["image_url"])
+        if panel.get("thumbnail_url"):
+            embed.set_thumbnail(url=panel["thumbnail_url"])
+
+        view = discord.ui.View(timeout=None)
+        if panel.get("style") == "select":
+            options = [
+                discord.SelectOption(
+                    label=c["name"][:100],
+                    value=str(c["id"]),
+                    description=(c.get("description") or "")[:100] or None,
+                    emoji=_parse_emoji(c.get("emoji") or "🎫"),
+                )
+                for c in cats[:25]
+            ]
+            view.add_item(discord.ui.Select(placeholder="Select a ticket category...", options=options, custom_id=f"2002_panel_select:{panel_id}"))
+        else:
+            for c in cats[:25]:
+                view.add_item(
+                    discord.ui.Button(
+                        label=c["name"][:80],
+                        emoji=_parse_emoji(c.get("emoji") or "🎫"),
+                        style=discord.ButtonStyle.danger,
+                        custom_id=f"2002_panel_cat:{c['id']}",
+                    )
+                )
+
+        msg = await channel.send(embed=embed, view=view)
+        conn = await db.get_db()
+        try:
+            await conn.execute("UPDATE panels SET channel_id = ?, message_id = ? WHERE id = ?", (channel_id, str(msg.id), panel_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return True, str(msg.id)
+
+    async def send_staff_reply_from_web(self, ticket_id: int, staff_id: str, staff_name: str, content: str) -> tuple[bool, str]:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+            ticket = await cur.fetchone()
+            if not ticket or ticket["status"] != "open":
+                return False, "Ticket is not open"
+            ticket = dict(ticket)
+            now = int(time.time())
+            await conn.execute(
+                """INSERT INTO messages (ticket_id, author_id, author_name, is_staff, is_bot, content, created_at)
+                   VALUES (?, ?, ?, 1, 0, ?, ?)""",
+                (ticket_id, staff_id, f"{staff_name} (Web)", content, now),
+            )
+            first_reply_sql = f", first_staff_reply_at = {now}" if not ticket["first_staff_reply_at"] else ""
+            await conn.execute(
+                f"UPDATE tickets SET last_activity_at = ?, message_count = message_count + 1{first_reply_sql} WHERE id = ?",
+                (now, ticket_id),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+
+        if ticket["channel_id"] and ticket["channel_id"].isdigit():
+            ch = self.get_channel(int(ticket["channel_id"]))
+            if isinstance(ch, discord.TextChannel):
+                embed = discord.Embed(description=content, color=0xE11D48)
+                embed.set_author(name=f"{staff_name} · 2002store Dashboard")
+                await ch.send(embed=embed)
+        return True, "Sent"
+
+    async def execute_fivem_action(
+        self, guild_id: str, ticket_id: Optional[int], staff_id: str, staff_name: str,
+        action: str, target_player: str, params: dict[str, Any]
+    ) -> tuple[bool, str]:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT fivem_enabled, fivem_endpoint, fivem_secret FROM guilds WHERE guild_id = ?", (guild_id,))
+            g = await cur.fetchone()
+            if not g or not g["fivem_enabled"] or not g["fivem_endpoint"]:
+                return False, "FiveM integration is not enabled or endpoint is missing."
+            endpoint = g["fivem_endpoint"].rstrip("/")
+            secret = g["fivem_secret"] or ""
+        finally:
+            await conn.close()
+
+        result_text = ""
+        ok = False
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.post(
+                    f"{endpoint}/2002store/action",
+                    json={"action": action, "target": target_player, "params": params, "staff": staff_name},
+                    headers={"X-2002store-Secret": secret},
+                )
+                ok = resp.status_code < 400
+                result_text = f"HTTP {resp.status_code}: {resp.text[:200]}"
+        except Exception as exc:
+            result_text = f"Connection error: {exc}"
+
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO fivem_logs (guild_id, ticket_id, staff_id, staff_name, action, target_player, params_json, result, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (guild_id, ticket_id, staff_id, staff_name, action, target_player, json.dumps(params), result_text, int(time.time())),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return ok, result_text
+
+    @tasks.loop(minutes=5)
+    async def auto_close_loop(self) -> None:
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """SELECT t.id, t.last_activity_at, g.auto_close_hours
+                   FROM tickets t JOIN guilds g ON t.guild_id = g.guild_id
+                   WHERE t.status = 'open' AND g.auto_close_hours > 0"""
+            )
+            rows = await cur.fetchall()
+        finally:
+            await conn.close()
+
+        for r in rows:
+            if now - r["last_activity_at"] >= r["auto_close_hours"] * 3600:
+                await self.close_ticket(r["id"], "system", "2002store Auto-Close", "Auto-closed due to inactivity")
+
+    @auto_close_loop.before_loop
+    async def _wait_ready(self) -> None:
+        await self.wait_until_ready()
+
+    async def _register_commands(self) -> None:
+        bot = self
+
+        @bot.tree.command(name="close", description="Close the current ticket")
+        async def cmd_close(interaction: discord.Interaction, reason: str = "Resolved") -> None:
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute("SELECT id FROM tickets WHERE channel_id = ? AND status = 'open'", (str(interaction.channel_id),))
+                row = await cur.fetchone()
+            finally:
+                await conn.close()
+            if not row:
+                await interaction.response.send_message("This channel is not an open ticket.", ephemeral=True)
+                return
+            await interaction.response.send_message("🔒 Closing ticket...", ephemeral=True)
+            await bot.close_ticket(row["id"], str(interaction.user.id), interaction.user.display_name, reason)
+
+        @bot.tree.command(name="add", description="Add a user to this ticket")
+        async def cmd_add(interaction: discord.Interaction, member: discord.Member) -> None:
+            if isinstance(interaction.channel, discord.TextChannel):
+                await interaction.channel.set_permissions(member, view_channel=True, send_messages=True, read_message_history=True)
+                await interaction.response.send_message(f"✅ Added {member.mention} to the ticket.")
+
+        @bot.tree.command(name="remove", description="Remove a user from this ticket")
+        async def cmd_remove(interaction: discord.Interaction, member: discord.Member) -> None:
+            if isinstance(interaction.channel, discord.TextChannel):
+                await interaction.channel.set_permissions(member, overwrite=None)
+                await interaction.response.send_message(f"🚫 Removed {member.mention} from the ticket.")
+
+        @bot.tree.command(name="transfer", description="Transfer this ticket to another staff member")
+        async def cmd_transfer(interaction: discord.Interaction, member: discord.Member) -> None:
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute("SELECT id FROM tickets WHERE channel_id = ? AND status = 'open'", (str(interaction.channel_id),))
+                row = await cur.fetchone()
+                if not row:
+                    await interaction.response.send_message("Not an open ticket.", ephemeral=True)
+                    return
+                await conn.execute("UPDATE tickets SET claimer_id = ?, claimer_name = ? WHERE id = ?", (str(member.id), member.display_name, row["id"]))
+                await conn.commit()
+            finally:
+                await conn.close()
+            await interaction.response.send_message(f"🔁 Ticket transferred to {member.mention}.")
+
+        @bot.tree.command(name="tag", description="Send a saved reply tag with automatic variables")
+        async def cmd_tag(interaction: discord.Interaction, name: str) -> None:
+            if not interaction.guild:
+                return
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute("SELECT content FROM tags WHERE guild_id = ? AND lower(name) = lower(?)", (str(interaction.guild_id), name))
+                tag = await cur.fetchone()
+                cur = await conn.execute("SELECT ticket_number, claimer_name FROM tickets WHERE channel_id = ?", (str(interaction.channel_id),))
+                t = await cur.fetchone()
+            finally:
+                await conn.close()
+            if not tag:
+                await interaction.response.send_message(f"❌ Tag `{name}` not found.", ephemeral=True)
+                return
+            text = _format_vars(
+                tag["content"],
+                user=interaction.user,
+                ticket_num=t["ticket_number"] if t else 0,
+                server_name=interaction.guild.name,
+                claimer_name=t["claimer_name"] if t else "",
+            )
+            await interaction.response.send_message(text)
+
+        @bot.tree.command(name="rename", description="Rename the current ticket channel")
+        async def cmd_rename(interaction: discord.Interaction, new_name: str) -> None:
+            if not isinstance(interaction.channel, discord.TextChannel):
+                return
+            await interaction.channel.edit(name=new_name[:95])
+            await interaction.response.send_message(f"✏️ Ticket channel renamed to `{new_name[:95]}`.")
+
+        @bot.tree.command(name="panel", description="Send a saved 2002store ticket panel to this channel")
+        @app_commands.checks.has_permissions(manage_guild=True)
+        async def cmd_panel(interaction: discord.Interaction, panel_id: int, channel: Optional[discord.TextChannel] = None) -> None:
+            target = channel or interaction.channel
+            if not isinstance(target, discord.TextChannel):
+                await interaction.response.send_message("Please select a text channel.", ephemeral=True)
+                return
+            ok, msg = await bot.send_panel_to_channel(panel_id, str(target.id))
+            if ok:
+                await interaction.response.send_message(f"✅ Panel #{panel_id} sent to {target.mention}!", ephemeral=True)
+            else:
+                await interaction.response.send_message(f"❌ {msg}", ephemeral=True)
+
+        @bot.tree.command(name="blacklist", description="Block a user from opening tickets")
+        @app_commands.checks.has_permissions(manage_channels=True)
+        async def cmd_blacklist(interaction: discord.Interaction, member: discord.Member, reason: str = "Violation of support rules") -> None:
+            if not interaction.guild:
+                return
+            conn = await db.get_db()
+            try:
+                await conn.execute(
+                    """INSERT INTO blacklist (guild_id, user_id, username, reason, added_by, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(guild_id, user_id) DO UPDATE SET reason = excluded.reason""",
+                    (str(interaction.guild_id), str(member.id), member.display_name, reason, interaction.user.display_name, int(time.time())),
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            await interaction.response.send_message(f"🛡️ {member.mention} has been blacklisted (`{reason}`).")
+
+        @bot.tree.command(name="unblacklist", description="Remove a user from the ticket blacklist")
+        @app_commands.checks.has_permissions(manage_channels=True)
+        async def cmd_unblacklist(interaction: discord.Interaction, member: discord.Member) -> None:
+            if not interaction.guild:
+                return
+            conn = await db.get_db()
+            try:
+                await conn.execute("DELETE FROM blacklist WHERE guild_id = ? AND user_id = ?", (str(interaction.guild_id), str(member.id)))
+                await conn.commit()
+            finally:
+                await conn.close()
+            await interaction.response.send_message(f"✅ {member.mention} has been removed from the blacklist.")
+
+        @bot.tree.command(name="stats", description="Show 2002store ticket statistics for this server")
+        async def cmd_stats(interaction: discord.Interaction) -> None:
+            if not interaction.guild:
+                return
+            data = await db.get_guild_analytics(str(interaction.guild_id))
+            s = data["summary"]
+            embed = discord.Embed(title=f"📊 {interaction.guild.name} · 2002store Stats", color=0xE5E5E5)
+            embed.add_field(name="Total Tickets", value=str(s["total"] or 0), inline=True)
+            embed.add_field(name="Open Now", value=str(s["open_count"] or 0), inline=True)
+            embed.add_field(name="Avg Rating", value=f"{s['avg_rating']:.1f} ★" if s["avg_rating"] else "-", inline=True)
+            await interaction.response.send_message(embed=embed)
+
+        @bot.tree.command(name="set-logo", description="Set the bot avatar to the 2002 logo")
+        @app_commands.checks.has_permissions(administrator=True)
+        async def cmd_set_logo(interaction: discord.Interaction) -> None:
+            logo_path = config.BASE_DIR / "web" / "static" / "img" / "2002-logo.jpg"
+            if not logo_path.exists():
+                await interaction.response.send_message("❌ 2002-logo.jpg not found.", ephemeral=True)
+                return
+            try:
+                await bot.user.edit(avatar=logo_path.read_bytes())
+                await interaction.response.send_message("✅ Bot avatar updated to the **2002** logo!", ephemeral=True)
+            except Exception as exc:
+                await interaction.response.send_message(f"⚠️ Could not update avatar: {exc}", ephemeral=True)
+
+        @bot.tree.command(name="fivem", description="Run a FiveM in-game action (revive, teleport, giveitem) from this ticket")
+        @app_commands.checks.has_permissions(manage_channels=True)
+        async def cmd_fivem(interaction: discord.Interaction, action: str, target_player: str, value: str = "") -> None:
+            if not interaction.guild:
+                return
+            await interaction.response.defer(ephemeral=True)
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute("SELECT id FROM tickets WHERE channel_id = ?", (str(interaction.channel_id),))
+                row = await cur.fetchone()
+                t_id = row["id"] if row else None
+            finally:
+                await conn.close()
+            ok, res = await bot.execute_fivem_action(
+                str(interaction.guild_id),
+                t_id,
+                str(interaction.user.id),
+                interaction.user.display_name,
+                action.lower(),
+                target_player,
+                {"value": value},
+            )
+            await interaction.followup.send(f"{'✅' if ok else '⚠️'} FiveM `{action}` -> `{target_player}`: {res}", ephemeral=True)

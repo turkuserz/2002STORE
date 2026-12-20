@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Terms of Service' if doc_type == 'terms' else 'Privacy Policy' }} · {{ bot_full_name }}{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 sm:px-6 pt-10 space-y-6">
+  <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-8 space-y-4">
+    <div class="text-xs font-semibold uppercase tracking-wider text-rose-400">{{ bot_full_name }}</div>
+    {% if doc_type == 'terms' %}
+      <h1 class="text-2xl font-bold text-white">Terms of Service / ข้อตกลงการใช้งาน</h1>
+      <p class="text-sm text-zinc-400 leading-relaxed">
+        By inviting or using <strong>2002store Ticket Tool</strong> on your Discord server, you agree to use the service responsibly and in compliance with Discord's Terms of Service and applicable laws of Thailand.
+      </p>
+      <p class="text-sm text-zinc-400 leading-relaxed">
+        2002store reserves the right to suspend access for servers abusing automated ticket creation, spam, or unauthorized FiveM bridge endpoints.
+      </p>
+    {% else %}
+      <h1 class="text-2xl font-bold text-white">Privacy Policy (PDPA) / นโยบายความเป็นส่วนตัว</h1>
+      <p class="text-sm text-zinc-400 leading-relaxed">
+        In accordance with Thailand's Personal Data Protection Act B.E. 2562 (PDPA), <strong>2002store Ticket Tool</strong> stores only data required to operate support tickets: Discord user IDs, usernames, ticket messages/attachments for transcripts, server configuration, and optional FiveM command logs.
+      </p>
+      <p class="text-sm text-zinc-400 leading-relaxed">
+        Discord OAuth2 uses <code>identify</code> and <code>guilds</code> scopes with a 7-day signed session cookie. No advertising or third-party tracking cookies are used.
+      </p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,798 @@
+{% extends "base.html" %}
+{% block title %}{{ guild_meta.name }} · {{ bot_full_name }}{% endblock %}
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+
+  <!-- Server Header -->
+  <div class="arshi-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div class="flex items-center gap-3.5">
+      {% if guild_meta.icon %}
+        <img src="{{ guild_meta.icon }}" class="w-11 h-11 rounded-[7px] object-cover border border-[#252525]" alt="">
+      {% else %}
+        <img src="/static/img/2002-logo.jpg" class="w-11 h-11 rounded-[7px] object-cover border border-[#252525]" alt="">
+      {% endif %}
+      <div>
+        <h1 class="text-xl arshi-title">{{ guild_meta.name }}</h1>
+        <div class="text-xs text-[#BCBCBC]">Server ID: <span class="font-mono">{{ guild_id }}</span> · 2002store Dashboard</div>
+      </div>
+    </div>
+    <a href="/servers" class="arshi-btn-secondary px-4 py-2 text-xs" data-i18n="switch_server">← Switch Server</a>
+  </div>
+
+  <!-- Quick Start 3 Steps (2-Second Guide) -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+    <button type="button" onclick="switchTab('categories')" class="arshi-card p-3.5 text-left hover:border-[#505058] transition flex items-center gap-3">
+      <span class="w-7 h-7 rounded-full bg-[#E5E5E5] text-[#141414] font-bold text-xs flex items-center justify-center shrink-0">1</span>
+      <div>
+        <div class="text-xs font-bold text-white" data-i18n="qs_1_t">สร้างหมวดหมู่ &amp; ยศ</div>
+        <div class="text-[11px] text-[#BCBCBC]" data-i18n="qs_1_d">ตั้งชื่อห้องและเลือกทีมงานที่ดูแล</div>
+      </div>
+    </button>
+    <button type="button" onclick="switchTab('panels')" class="arshi-card p-3.5 text-left hover:border-[#505058] transition flex items-center gap-3">
+      <span class="w-7 h-7 rounded-full bg-[#E5E5E5] text-[#141414] font-bold text-xs flex items-center justify-center shrink-0">2</span>
+      <div>
+        <div class="text-xs font-bold text-white" data-i18n="qs_2_t">ส่งกล่องเปิด Ticket เข้า Discord</div>
+        <div class="text-[11px] text-[#BCBCBC]" data-i18n="qs_2_d">เลือกห้องแล้วกดปุ่มส่งได้ในคลิกเดียว</div>
+      </div>
+    </button>
+    <button type="button" onclick="switchTab('settings')" class="arshi-card p-3.5 text-left hover:border-[#505058] transition flex items-center gap-3">
+      <span class="w-7 h-7 rounded-full bg-[#E5E5E5] text-[#141414] font-bold text-xs flex items-center justify-center shrink-0">3</span>
+      <div>
+        <div class="text-xs font-bold text-white" data-i18n="qs_3_t">เลือกห้องเก็บประวัติ &amp; แจ้งเตือน</div>
+        <div class="text-[11px] text-[#BCBCBC]" data-i18n="qs_3_d">ตั้งค่าห้อง Log, Transcript และปิดอัตโนมัติ</div>
+      </div>
+    </button>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <div class="flex flex-wrap gap-2 border-b border-[#252525] pb-3" id="dash-tabs">
+    <button onclick="switchTab('overview')" data-tab="overview" class="tab-btn arshi-btn-primary px-4 py-2 text-xs" data-i18n="tab_overview">Overview</button>
+    <button onclick="switchTab('tickets')" data-tab="tickets" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_tickets">Tickets</button>
+    <button onclick="switchTab('categories')" data-tab="categories" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_categories">Categories &amp; Forms</button>
+    <button onclick="switchTab('panels')" data-tab="panels" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_panels">Ticket Panels</button>
+    <button onclick="switchTab('replies')" data-tab="replies" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_replies">Tags &amp; Auto-Reply</button>
+    <button onclick="switchTab('blacklist')" data-tab="blacklist" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_blacklist">Blacklist</button>
+    <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_settings">Settings &amp; FiveM</button>
+  </div>
+
+  <!-- TAB: OVERVIEW -->
+  <section id="tab-overview" class="tab-panel space-y-6">
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4"><div class="text-xs text-zinc-400" data-i18n="kpi_total">Total Tickets</div><div id="kpi-total" class="text-2xl font-bold text-white mt-1">0</div></div>
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4"><div class="text-xs text-zinc-400" data-i18n="kpi_open">Open Now</div><div id="kpi-open" class="text-2xl font-bold text-emerald-400 mt-1">0</div></div>
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4"><div class="text-xs text-zinc-400" data-i18n="kpi_reply">Avg First Reply</div><div id="kpi-reply" class="text-2xl font-bold text-white mt-1">-</div></div>
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4"><div class="text-xs text-zinc-400" data-i18n="kpi_res">Avg Resolution</div><div id="kpi-res" class="text-2xl font-bold text-white mt-1">-</div></div>
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4 col-span-2 lg:col-span-1"><div class="text-xs text-zinc-400" data-i18n="kpi_rating">Avg Rating</div><div id="kpi-rating" class="text-2xl font-bold text-amber-400 mt-1">-</div></div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 rounded-2xl border border-zinc-800 bg-[#111114] p-5">
+        <h3 class="text-sm font-bold text-white mb-4" data-i18n="chart_daily">Daily Ticket Volume (14 Days)</h3>
+        <canvas id="dailyChart" height="120"></canvas>
+      </div>
+      <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5">
+        <h3 class="text-sm font-bold text-white mb-4" data-i18n="staff_perf">Staff Performance</h3>
+        <div id="staff-leaderboard" class="space-y-2.5 text-sm text-zinc-400">...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB: TICKETS -->
+  <section id="tab-tickets" class="tab-panel hidden space-y-4">
+    <div class="flex items-center gap-2">
+      <button onclick="loadTickets('all')" class="px-3 py-1.5 rounded-lg bg-zinc-800 text-xs font-semibold text-white" data-i18n="filter_all">All</button>
+      <button onclick="loadTickets('open')" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-xs font-semibold text-emerald-400" data-i18n="filter_open">Open</button>
+      <button onclick="loadTickets('closed')" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-400" data-i18n="filter_closed">Closed</button>
+    </div>
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-zinc-800 text-xs uppercase text-zinc-400 bg-zinc-900/50">
+          <tr>
+            <th class="px-4 py-3">#</th><th class="px-4 py-3" data-i18n="th_opener">Opener</th><th class="px-4 py-3" data-i18n="th_cat_sub">Category / Subject</th>
+            <th class="px-4 py-3" data-i18n="th_claimer">Claimer</th><th class="px-4 py-3" data-i18n="th_status">Status</th><th class="px-4 py-3 text-right" data-i18n="th_action">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tickets-tbody" class="divide-y divide-zinc-800/60"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB: CATEGORIES -->
+  <section id="tab-categories" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-5 rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
+      <h3 class="text-base font-bold text-white" data-i18n="cat_form_title">Create / Edit Category</h3>
+      <input type="hidden" id="cat-id">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">อิโมจิ (ธรรมดา หรือ Nitro)</label>
+          <input id="cat-emoji" type="text" value="🎫" placeholder="🎫 หรือ <:name:id>" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">ชื่อหมวดหมู่</label>
+          <input id="cat-name" type="text" placeholder="เช่น แจ้งปัญหา / เติมเงิน" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+      </div>
+      <div id="cat-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
+      <div>
+        <label class="text-xs text-zinc-400">คำอธิบายสั้นๆ (แสดงใต้ชื่อในเมนู)</label>
+        <input id="cat-desc" type="text" placeholder="เช่น ติดต่อทีมงานเพื่อสอบถามปัญหา" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">รูปแบบชื่อห้อง Ticket</label>
+          <input id="cat-naming" type="text" value="ticket-{num}" placeholder="ticket-{num}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">เวลามีคนเปิด Ticket ให้สร้างห้องไว้ในหมวดหมู่ Discord ไหน</label>
+          <select id="cat-discord-cat" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+            <option value="">ด้านบนสุด (ไม่ใส่อยู่ในหมวดหมู่)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400" data-i18n="cat_roles_label">Support Team Roles (click to select)</label>
+        <div id="cat-roles-wrap" class="flex flex-wrap gap-1.5 mt-1.5"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400" data-i18n="cat_allowed_roles_label">ยศที่กดเปิด Ticket ได้ (ไม่เลือกเลย = ทุกคนเปิดได้)</label>
+        <div id="cat-allowed-roles-wrap" class="flex flex-wrap gap-1.5 mt-1.5"></div>
+      </div>
+      <textarea id="cat-welcome" rows="2" placeholder="Welcome message ({user}, {server}, {ticket_num})" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">Hello {user}, our 2002store team will assist you shortly!</textarea>
+
+      <div class="space-y-2 border-t border-zinc-800 pt-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-zinc-300" data-i18n="cat_questions_label">Opening Question Form (up to 5)</span>
+          <button type="button" onclick="addQuestionRow()" class="text-xs text-rose-400 hover:underline" data-i18n="cat_add_q">+ Add Question</button>
+        </div>
+        <div id="cat-questions" class="space-y-2"></div>
+      </div>
+
+      <button onclick="saveCategory()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white" data-i18n="cat_save_btn">Save Category</button>
+    </div>
+
+    <div class="lg:col-span-7 space-y-3" id="categories-list"></div>
+  </section>
+
+  <!-- TAB: PANELS (WITH LIVE DISCORD PREVIEW) -->
+  <section id="tab-panels" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-6 rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
+      <h3 class="text-base font-bold text-white" data-i18n="panel_builder_title">Panel Builder</h3>
+      <input type="hidden" id="panel-id">
+      <input id="panel-title" oninput="renderPanelPreview()" type="text" value="2002store Support Center" placeholder="Embed Title" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      <textarea id="panel-desc" oninput="renderPanelPreview()" rows="3" placeholder="Embed Description" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">Click a button below to open a support ticket with our 2002store team.</textarea>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="panel_color_label">Embed Color</label>
+          <input id="panel-color" oninput="renderPanelPreview()" type="color" value="#e11d48" class="w-full h-10 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="panel_style_label">Interaction Style</label>
+          <select id="panel-style" onchange="renderPanelPreview()" class="w-full h-10 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+            <option value="buttons">Buttons (ปุ่มกด)</option>
+            <option value="select">Select Menu (เมนูเลือก)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input id="panel-footer" oninput="renderPanelPreview()" type="text" value="2002store Ticket Tool" placeholder="ข้อความ Footer ด้านล่าง (เช่น Powered by ...)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <input id="panel-footer-icon" oninput="renderPanelPreview()" type="text" placeholder="ลิงก์รูปไอคอนเล็กข้าง Footer (Optional)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input id="panel-image" oninput="renderPanelPreview()" type="text" placeholder="ลิงก์รูป Banner (Banner Image URL)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <input id="panel-thumbnail" oninput="renderPanelPreview()" type="text" placeholder="ลิงก์รูปย่อ (Thumbnail URL มุมขวาบน)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400" data-i18n="panel_cats_label">Categories included in this panel</label>
+        <div id="panel-cat-checks" class="flex flex-wrap gap-2 mt-1.5"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">เลือกห้อง Discord ที่จะส่งแผง (Panel) นี้ไป</label>
+        <select id="panel-builder-channel" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <option value="">ยังไม่ส่ง (แค่บันทึกไว้ก่อน)</option>
+        </select>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="savePanel(false)" class="arshi-btn-secondary flex-1 py-2.5 text-sm" data-i18n="panel_save_btn">Save Panel</button>
+        <button onclick="savePanel(true)" class="arshi-btn-primary flex-1 py-2.5 text-sm">บันทึก &amp; ส่งเข้าห้องทันที</button>
+      </div>
+    </div>
+
+    <div class="lg:col-span-6 space-y-5">
+      <!-- Live Discord Preview -->
+      <div class="rounded-2xl border border-zinc-800 bg-[#313338] p-5 space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400" data-i18n="panel_preview_label">Live Discord Preview</div>
+        <div class="flex items-start gap-3">
+          <img src="/static/img/2002-logo.jpg" class="w-10 h-10 rounded-full object-cover" alt="">
+          <div class="flex-1 space-y-2">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-white text-sm">2002store</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#5865F2] text-[10px] font-bold text-white">BOT</span>
+            </div>
+            <div id="preview-embed" class="rounded bg-[#2b2d31] p-4 border-l-4 border-[#e11d48] space-y-2 max-w-md overflow-hidden">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div id="preview-title" class="font-bold text-white text-sm"></div>
+                  <div id="preview-desc" class="text-xs text-zinc-300 whitespace-pre-wrap"></div>
+                </div>
+                <img id="preview-thumb" class="hidden w-16 h-16 rounded-lg object-cover shrink-0 bg-[#1e1f22]" alt="">
+              </div>
+              <img id="preview-img" class="hidden w-full max-h-56 object-contain rounded-lg bg-[#1e1f22]/50 mt-2 mx-auto" alt="">
+              <div class="flex items-center gap-2 pt-1">
+                <img id="preview-footer-icon" class="hidden w-4 h-4 rounded-full object-cover shrink-0" alt="">
+                <div id="preview-footer" class="text-[11px] text-zinc-400"></div>
+              </div>
+            </div>
+            <div id="preview-controls" class="flex flex-wrap gap-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Saved Panels -->
+      <div id="panels-list" class="space-y-3"></div>
+    </div>
+  </section>
+
+  <!-- TAB: TAGS & AUTO-REPLIES -->
+  <section id="tab-replies" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
+      <h3 class="text-base font-bold text-white" data-i18n="tags_title">Saved Replies (<code>/tag</code>)</h3>
+      <p class="text-xs text-zinc-400" data-i18n="tags_vars">Variables: <code>{user}</code>, <code>{username}</code>, <code>{ticket_num}</code>, <code>{server}</code>, <code>{claimer}</code></p>
+      <div class="flex gap-2">
+        <input id="tag-name" type="text" placeholder="Tag name (e.g. payment)" class="w-40 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <input id="tag-content" type="text" placeholder="Reply message..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <button onclick="saveTag()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_save">Save</button>
+      </div>
+      <div id="tags-list" class="space-y-2"></div>
+    </div>
+
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
+      <h3 class="text-base font-bold text-white" data-i18n="ar_title">Keyword Auto-Replies</h3>
+      <div class="flex gap-2">
+        <input id="ar-kw" type="text" placeholder="Keyword" class="w-32 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <select id="ar-type" class="px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <option value="contains">มีคำนี้ (Contains)</option>
+          <option value="exact">ตรงทั้งหมด (Exact)</option>
+        </select>
+        <input id="ar-resp" type="text" placeholder="Auto response..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <button onclick="saveAutoReply()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_add">Add</button>
+      </div>
+      <div id="ar-list" class="space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- TAB: BLACKLIST -->
+  <section id="tab-blacklist" class="tab-panel hidden space-y-4">
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4 max-w-2xl">
+      <h3 class="text-base font-bold text-white" data-i18n="bl_title">Ticket Blacklist</h3>
+      <div class="flex flex-wrap gap-2">
+        <input id="bl-uid" type="text" placeholder="Discord User ID" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <input id="bl-reason" type="text" placeholder="Reason" class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <button onclick="addBlacklist()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="bl_btn">Block User</button>
+      </div>
+      <div id="bl-list" class="space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- TAB: SETTINGS & FIVEM & AUDIT LOGS -->
+  <section id="tab-settings" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
+      <h3 class="text-base font-bold text-white" data-i18n="set_title">Server &amp; FiveM Settings</h3>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_log">Log Channel</label>
+          <select id="set-log" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+            <option value="">ปิดใช้งาน (Disabled)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_trans">Transcript Channel</label>
+          <select id="set-trans" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+            <option value="">ปิดใช้งาน (Disabled)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_max">Max Tickets / User</label>
+          <input id="set-max" type="number" value="3" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_autoclose">Auto-Close (Hours, 0=Off)</label>
+          <input id="set-autoclose" type="number" value="0" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-6 pt-1">
+        <label class="flex items-center gap-2 text-sm text-zinc-300"><input id="set-lock" type="checkbox" class="accent-rose-600"> <span data-i18n="set_lock">Lock ticket to claimer</span></label>
+        <label class="flex items-center gap-2 text-sm text-zinc-300"><input id="set-dm" type="checkbox" checked class="accent-rose-600"> <span data-i18n="set_dm">DM Rating (1–5 ★) on close</span></label>
+        <label class="flex items-center gap-2 text-sm text-emerald-400"><input id="set-fivem" type="checkbox" class="accent-emerald-500"> <span data-i18n="set_fivem">Enable FiveM Integration</span></label>
+      </div>
+      <div class="grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_fivem_url">FiveM Bridge URL</label>
+          <input id="set-fivem-url" type="text" placeholder="http://your-fivem-ip:30120" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400" data-i18n="set_fivem_sec">FiveM API Secret</label>
+          <input id="set-fivem-sec" type="password" placeholder="Secret key" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+      </div>
+      <button onclick="saveSettings()" class="arshi-btn-primary w-full py-2.5 text-sm" data-i18n="set_save_btn">Save Settings</button>
+      <button onclick="syncBotLogo()" type="button" class="arshi-btn-secondary w-full py-2 text-xs" data-i18n="set_sync_logo">Sync Discord Bot Avatar to 2002 Logo</button>
+    </div>
+
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-3">
+      <h3 class="text-base font-bold text-white" data-i18n="audit_title">Recent Audit Log</h3>
+      <div id="audit-list" class="space-y-2 max-h-96 overflow-y-auto text-xs"></div>
+    </div>
+  </section>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const GID = "{{ guild_id }}";
+let categoriesCache = [];
+let discordChannels = [];
+let discordCategories = [];
+let discordRoles = [];
+let chartInst = null;
+
+function switchTab(name) {
+  document.querySelectorAll(".tab-panel").forEach(el => {
+    el.classList.add("hidden");
+    el.classList.remove("animate-fade-up");
+  });
+  const active = document.getElementById(`tab-${name}`);
+  active.classList.remove("hidden");
+  void active.offsetWidth;
+  active.classList.add("animate-fade-up");
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.className = btn.dataset.tab === name
+      ? "tab-btn arshi-btn-primary px-4 py-2 text-xs"
+      : "tab-btn arshi-btn-secondary px-4 py-2 text-xs";
+  });
+}
+
+function fmtDur(sec) {
+  if (!sec) return "-";
+  sec = Math.round(sec);
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.round(sec / 60)}m`;
+  return `${(sec / 3600).toFixed(1)}h`;
+}
+
+async function loadOverview() {
+  const res = await fetch(`/api/guilds/${GID}/overview`);
+  const d = await res.json();
+  const s = d.summary;
+  document.getElementById("kpi-total").textContent = s.total || 0;
+  document.getElementById("kpi-open").textContent = s.open_count || 0;
+  document.getElementById("kpi-reply").textContent = fmtDur(s.avg_first_reply_sec);
+  document.getElementById("kpi-res").textContent = fmtDur(s.avg_resolution_sec);
+  document.getElementById("kpi-rating").textContent = s.avg_rating ? `${s.avg_rating.toFixed(1)} ★ (${s.rating_count})` : "-";
+
+  const lb = document.getElementById("staff-leaderboard");
+  lb.innerHTML = d.staff.length ? d.staff.map((st, idx) => `
+    <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/70 border border-zinc-800">
+      <span class="font-medium text-white">${idx + 1}. ${st.staff_name}</span>
+      <span class="text-xs text-zinc-400">${st.claimed} claimed · ${st.closed} closed</span>
+    </div>
+  `).join("") : '<div class="text-zinc-500 text-xs">No staff claims recorded yet.</div>';
+
+  const ctx = document.getElementById("dailyChart").getContext("2d");
+  if (chartInst) chartInst.destroy();
+  chartInst = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: d.daily.map(x => x.day),
+      datasets: [{ label: "Tickets", data: d.daily.map(x => x.cnt), backgroundColor: "#E5E5E5", borderRadius: 4 }]
+    },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0, color: "#a1a1aa" } }, x: { ticks: { color: "#a1a1aa" } } } }
+  });
+}
+
+async function loadTickets(status = "all") {
+  const res = await fetch(`/api/guilds/${GID}/tickets?status=${status}`);
+  const d = await res.json();
+  document.getElementById("tickets-tbody").innerHTML = d.items.length ? d.items.map(t => `
+    <tr class="hover:bg-zinc-900/40">
+      <td class="px-4 py-3 font-mono text-zinc-300">#${String(t.ticket_number).padStart(4, "0")}</td>
+      <td class="px-4 py-3 text-white">${t.opener_name}</td>
+      <td class="px-4 py-3"><div class="text-zinc-200">${t.subject || "-"}</div><div class="text-xs text-zinc-500">${t.category_name || ""}</div></td>
+      <td class="px-4 py-3 text-zinc-300">${t.claimer_name || "-"}</td>
+      <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${t.status === "open" ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-800 text-zinc-400"}">${t.status.toUpperCase()}</span></td>
+      <td class="px-4 py-3 text-right space-x-2">
+        <a href="/tickets/${t.id}" class="text-rose-400 hover:underline font-medium">Open</a>
+        <a href="/api/tickets/${t.id}/transcript.html" class="text-zinc-400 hover:text-white">HTML</a>
+      </td>
+    </tr>
+  `).join("") : '<tr><td colspan="6" class="px-4 py-8 text-center text-zinc-500">No tickets found.</td></tr>';
+}
+
+function renderEmojiHtml(raw) {
+  const m = /^<(a?):([^:]+):(\d+)>$/.exec((raw || "").trim());
+  if (m) {
+    const ext = m[1] === "a" ? "gif" : "png";
+    return `<img src="https://cdn.discordapp.com/emojis/${m[3]}.${ext}" class="w-4 h-4 inline-block align-middle object-contain" alt="${m[2]}">`;
+  }
+  return raw || "🎫";
+}
+
+function addQuestionRow(q = {label: "", placeholder: "", style: "short", required: false}) {
+  const wrap = document.getElementById("cat-questions");
+  if (wrap.children.length >= 5) return showToast("Discord modals support up to 5 questions.", false);
+  const div = document.createElement("div");
+  div.className = "flex gap-2 items-center";
+  div.innerHTML = `
+    <input type="text" class="q-label flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white" placeholder="Question label" value="${q.label || ""}">
+    <select class="q-style px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white">
+      <option value="short" ${q.style === "short" ? "selected" : ""}>Short</option>
+      <option value="paragraph" ${q.style === "paragraph" ? "selected" : ""}>Paragraph</option>
+    </select>
+    <label class="text-xs text-zinc-400 flex items-center gap-1"><input type="checkbox" class="q-req" ${q.required ? "checked" : ""}>Req</label>
+    <button type="button" onclick="this.parentElement.remove()" class="text-rose-400 text-xs">✕</button>
+  `;
+  wrap.appendChild(div);
+}
+
+async function loadCategories() {
+  const res = await fetch(`/api/guilds/${GID}/categories`);
+  const d = await res.json();
+  categoriesCache = d.items;
+  document.getElementById("categories-list").innerHTML = d.items.map(c => `
+    <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-4 flex items-center justify-between gap-4">
+      <div>
+        <div class="font-bold text-white flex items-center gap-1.5">${renderEmojiHtml(c.emoji)} <span>${c.name}</span></div>
+        <div class="text-xs text-zinc-400">${c.description || ""} · Pattern: <code>${c.channel_naming}</code></div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick='editCategory(${JSON.stringify(c)})' class="px-3 py-1.5 rounded-lg bg-zinc-800 text-xs text-white">Edit</button>
+        <button onclick="deleteCategory(${c.id})" class="px-3 py-1.5 rounded-lg bg-rose-600/20 text-xs text-rose-400">Delete</button>
+      </div>
+    </div>
+  `).join("");
+
+  document.getElementById("panel-cat-checks").innerHTML = d.items.map(c => `
+    <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="panel-cat-cb accent-rose-600" value="${c.id}" checked onchange="renderPanelPreview()">
+      <span class="inline-flex items-center gap-1">${renderEmojiHtml(c.emoji)} ${c.name}</span>
+    </label>
+  `).join("");
+  renderPanelPreview();
+}
+
+function editCategory(c) {
+  document.getElementById("cat-id").value = c.id;
+  document.getElementById("cat-emoji").value = c.emoji;
+  document.getElementById("cat-name").value = c.name;
+  document.getElementById("cat-desc").value = c.description || "";
+  document.getElementById("cat-naming").value = c.channel_naming || "ticket-{num}";
+  document.getElementById("cat-discord-cat").value = c.discord_category_id || "";
+  const activeRoles = new Set(JSON.parse(c.support_role_ids_json || "[]"));
+  document.querySelectorAll(".cat-role-cb").forEach(cb => { cb.checked = activeRoles.has(cb.value); });
+  const allowedRoles = new Set(JSON.parse(c.allowed_role_ids_json || "[]"));
+  document.querySelectorAll(".cat-allowed-role-cb").forEach(cb => { cb.checked = allowedRoles.has(cb.value); });
+  document.getElementById("cat-welcome").value = c.welcome_message || "";
+  document.getElementById("cat-questions").innerHTML = "";
+  JSON.parse(c.questions_json || "[]").forEach(q => addQuestionRow(q));
+}
+
+async function saveCategory() {
+  const qs = Array.from(document.querySelectorAll("#cat-questions > div")).map(row => ({
+    label: row.querySelector(".q-label").value.trim(),
+    style: row.querySelector(".q-style").value,
+    required: row.querySelector(".q-req").checked,
+  })).filter(q => q.label);
+  const roles = Array.from(document.querySelectorAll(".cat-role-cb:checked")).map(cb => cb.value);
+  const allowedRoles = Array.from(document.querySelectorAll(".cat-allowed-role-cb:checked")).map(cb => cb.value);
+  await fetch(`/api/guilds/${GID}/categories`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      id: document.getElementById("cat-id").value || null,
+      emoji: document.getElementById("cat-emoji").value || "🎫",
+      name: document.getElementById("cat-name").value,
+      description: document.getElementById("cat-desc").value,
+      channel_naming: document.getElementById("cat-naming").value,
+      discord_category_id: document.getElementById("cat-discord-cat").value,
+      support_role_ids: roles,
+      allowed_role_ids: allowedRoles,
+      welcome_message: document.getElementById("cat-welcome").value,
+      questions: qs,
+    })
+  });
+  document.getElementById("cat-id").value = "";
+  loadCategories();
+}
+
+async function deleteCategory(id) {
+  await fetch(`/api/guilds/${GID}/categories/${id}`, {method: "DELETE"});
+  loadCategories();
+}
+
+function renderPanelPreview() {
+  const color = document.getElementById("panel-color").value;
+  document.getElementById("preview-embed").style.borderLeftColor = color;
+  document.getElementById("preview-title").textContent = document.getElementById("panel-title").value || "Title";
+  document.getElementById("preview-desc").textContent = document.getElementById("panel-desc").value || "";
+  document.getElementById("preview-footer").textContent = document.getElementById("panel-footer").value || "";
+  const imgUrl = document.getElementById("panel-image").value.trim();
+  const imgEl = document.getElementById("preview-img");
+  if (imgUrl) {
+    imgEl.onload = () => {
+      const ratio = imgEl.naturalWidth / (imgEl.naturalHeight || 1);
+      imgEl.className = ratio >= 1.4
+        ? "w-full aspect-[16/7] object-cover rounded-lg mt-2"
+        : "max-h-56 w-auto max-w-full object-contain rounded-lg mt-2";
+    };
+    imgEl.onerror = () => imgEl.classList.add("hidden");
+    imgEl.src = imgUrl;
+    imgEl.classList.remove("hidden");
+  } else {
+    imgEl.classList.add("hidden");
+  }
+
+  const thumbUrl = document.getElementById("panel-thumbnail").value.trim();
+  const thumbEl = document.getElementById("preview-thumb");
+  if (thumbUrl) {
+    thumbEl.src = thumbUrl;
+    thumbEl.onerror = () => thumbEl.classList.add("hidden");
+    thumbEl.onload = () => thumbEl.classList.remove("hidden");
+    thumbEl.classList.remove("hidden");
+  } else {
+    thumbEl.classList.add("hidden");
+  }
+
+  const fIconUrl = document.getElementById("panel-footer-icon").value.trim();
+  const fIconEl = document.getElementById("preview-footer-icon");
+  if (fIconUrl) {
+    fIconEl.src = fIconUrl;
+    fIconEl.onerror = () => fIconEl.classList.add("hidden");
+    fIconEl.onload = () => fIconEl.classList.remove("hidden");
+    fIconEl.classList.remove("hidden");
+  } else {
+    fIconEl.classList.add("hidden");
+  }
+
+  const selectedIds = Array.from(document.querySelectorAll(".panel-cat-cb:checked")).map(x => Number(x.value));
+  const selectedCats = categoriesCache.filter(c => selectedIds.includes(c.id));
+  const style = document.getElementById("panel-style").value;
+  const ctrl = document.getElementById("preview-controls");
+  if (style === "select") {
+    ctrl.innerHTML = `<div class="w-full max-w-md px-3 py-2 rounded bg-[#1e1f22] text-xs text-zinc-400 border border-zinc-700">Select a ticket category... (${selectedCats.length} options) ▾</div>`;
+  } else {
+    ctrl.innerHTML = selectedCats.map(c => `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#da373c] text-white text-xs font-medium">${renderEmojiHtml(c.emoji)} ${c.name}</span>`).join("");
+  }
+}
+
+async function loadPanels() {
+  const res = await fetch(`/api/guilds/${GID}/panels`);
+  const d = await res.json();
+  const chOpts = discordChannels.length
+    ? discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("")
+    : '<option value="">No text channels found</option>';
+  document.getElementById("panels-list").innerHTML = d.items.map(p => `
+    <div class="arshi-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="font-bold text-white text-sm">${p.title}</div>
+        <div class="text-xs text-[#BCBCBC]">Style: ${p.style} ${p.channel_id ? "· Sent to #" + p.channel_id : ""}</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="panel-ch-${p.id}" class="px-2.5 py-1.5 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-white">
+          ${chOpts}
+        </select>
+        <button onclick="sendPanel(${p.id})" class="arshi-btn-primary px-3 py-1.5 text-xs">Send to Discord</button>
+        <button onclick="deletePanel(${p.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs text-rose-400">Delete</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+async function savePanel(sendNow = false) {
+  const catIds = Array.from(document.querySelectorAll(".panel-cat-cb:checked")).map(x => Number(x.value));
+  const res = await fetch(`/api/guilds/${GID}/panels`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      id: document.getElementById("panel-id").value || null,
+      title: document.getElementById("panel-title").value,
+      description: document.getElementById("panel-desc").value,
+      color: document.getElementById("panel-color").value,
+      footer: document.getElementById("panel-footer").value,
+      footer_icon_url: document.getElementById("panel-footer-icon").value,
+      image_url: document.getElementById("panel-image").value,
+      thumbnail_url: document.getElementById("panel-thumbnail").value,
+      style: document.getElementById("panel-style").value,
+      category_ids: catIds,
+    })
+  });
+  const saved = await res.json();
+  if (sendNow) {
+    const chId = document.getElementById("panel-builder-channel").value;
+    if (!chId) {
+      showToast("กรุณาเลือกห้อง Discord ที่จะส่งแผงก่อนครับ", false);
+    } else {
+      const sRes = await fetch(`/api/guilds/${GID}/panels/${saved.id}/send`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({channel_id: chId})
+      });
+      if (sRes.ok) showToast("บันทึกและส่งแผงเข้า Discord เรียบร้อยแล้ว!");
+      else showToast("ส่งแผงไม่สำเร็จ กรุณาตรวจสอบสิทธิ์บอทในห้องนั้น", false);
+    }
+  } else {
+    showToast("บันทึกแผงเรียบร้อยแล้ว!");
+  }
+  loadPanels();
+}
+
+async function sendPanel(panelId) {
+  const sel = document.getElementById(`panel-ch-${panelId}`);
+  const channelId = sel ? sel.value : "";
+  if (!channelId) return showToast("Please select a Discord channel first.", false);
+  const res = await fetch(`/api/guilds/${GID}/panels/${panelId}/send`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({channel_id: channelId})
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "Failed to send panel", false);
+  showToast("Panel sent to Discord.");
+  loadPanels();
+}
+
+async function deletePanel(id) {
+  await fetch(`/api/guilds/${GID}/panels/${id}`, {method: "DELETE"});
+  loadPanels();
+}
+
+async function loadTagsAndAR() {
+  const [tRes, aRes] = await Promise.all([fetch(`/api/guilds/${GID}/tags`), fetch(`/api/guilds/${GID}/auto-replies`)]);
+  const tData = await tRes.json();
+  const aData = await aRes.json();
+  document.getElementById("tags-list").innerHTML = tData.items.map(t => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+      <div><code class="text-rose-400 font-bold">/tag ${t.name}</code> <span class="text-zinc-300 ml-2">${t.content}</span></div>
+      <button onclick="delTag(${t.id})" class="text-rose-400">Delete</button>
+    </div>
+  `).join("");
+  document.getElementById("ar-list").innerHTML = aData.items.map(a => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+      <div><span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">${a.match_type}</span> <strong class="text-white ml-1">${a.keyword}</strong> → <span class="text-zinc-300">${a.response}</span></div>
+      <button onclick="delAR(${a.id})" class="text-rose-400">Delete</button>
+    </div>
+  `).join("");
+}
+
+async function saveTag() {
+  await fetch(`/api/guilds/${GID}/tags`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name: document.getElementById("tag-name").value, content: document.getElementById("tag-content").value})});
+  document.getElementById("tag-name").value = ""; document.getElementById("tag-content").value = "";
+  loadTagsAndAR();
+}
+async function delTag(id) { await fetch(`/api/guilds/${GID}/tags/${id}`, {method: "DELETE"}); loadTagsAndAR(); }
+
+async function saveAutoReply() {
+  await fetch(`/api/guilds/${GID}/auto-replies`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({keyword: document.getElementById("ar-kw").value, match_type: document.getElementById("ar-type").value, response: document.getElementById("ar-resp").value})});
+  document.getElementById("ar-kw").value = ""; document.getElementById("ar-resp").value = "";
+  loadTagsAndAR();
+}
+async function delAR(id) { await fetch(`/api/guilds/${GID}/auto-replies/${id}`, {method: "DELETE"}); loadTagsAndAR(); }
+
+async function loadBlacklist() {
+  const res = await fetch(`/api/guilds/${GID}/blacklist`);
+  const d = await res.json();
+  document.getElementById("bl-list").innerHTML = d.items.map(b => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+      <div><span class="font-mono text-white">${b.user_id}</span> <span class="text-zinc-400 ml-2">${b.reason || "No reason"}</span></div>
+      <button onclick="delBL(${b.id})" class="text-emerald-400">Unblock</button>
+    </div>
+  `).join("");
+}
+async function addBlacklist() {
+  await fetch(`/api/guilds/${GID}/blacklist`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({user_id: document.getElementById("bl-uid").value, reason: document.getElementById("bl-reason").value})});
+  document.getElementById("bl-uid").value = ""; document.getElementById("bl-reason").value = "";
+  loadBlacklist();
+}
+async function delBL(id) { await fetch(`/api/guilds/${GID}/blacklist/${id}`, {method: "DELETE"}); loadBlacklist(); }
+
+async function loadSettingsAndLogs() {
+  const [sRes, lRes] = await Promise.all([fetch(`/api/guilds/${GID}/settings`), fetch(`/api/guilds/${GID}/audit-logs`)]);
+  const s = await sRes.json();
+  const l = await lRes.json();
+  document.getElementById("set-log").value = s.log_channel_id || "";
+  document.getElementById("set-trans").value = s.transcript_channel_id || "";
+  document.getElementById("set-max").value = s.max_tickets_per_user ?? 3;
+  document.getElementById("set-autoclose").value = s.auto_close_hours ?? 0;
+  document.getElementById("set-lock").checked = !!s.lock_to_claimer;
+  document.getElementById("set-dm").checked = !!s.dm_rating_enabled;
+  document.getElementById("set-fivem").checked = !!s.fivem_enabled;
+  document.getElementById("set-fivem-url").value = s.fivem_endpoint || "";
+  document.getElementById("set-fivem-sec").value = s.fivem_secret || "";
+  document.getElementById("audit-list").innerHTML = l.items.map(a => `
+    <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 flex justify-between">
+      <span><strong class="text-white">${a.user_name}</strong> · <span class="text-rose-400">${a.action}</span> (${a.details})</span>
+    </div>
+  `).join("");
+}
+
+async function saveSettings() {
+  await fetch(`/api/guilds/${GID}/settings`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      log_channel_id: document.getElementById("set-log").value,
+      transcript_channel_id: document.getElementById("set-trans").value,
+      max_tickets_per_user: document.getElementById("set-max").value,
+      auto_close_hours: document.getElementById("set-autoclose").value,
+      lock_to_claimer: document.getElementById("set-lock").checked,
+      dm_rating_enabled: document.getElementById("set-dm").checked,
+      fivem_enabled: document.getElementById("set-fivem").checked,
+      fivem_endpoint: document.getElementById("set-fivem-url").value,
+      fivem_secret: document.getElementById("set-fivem-sec").value,
+    })
+  });
+  showToast("Settings saved.");
+  loadSettingsAndLogs();
+}
+
+async function syncBotLogo() {
+  const res = await fetch("/api/bot/sync-logo", {method: "POST"});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "Bot is offline", false);
+  showToast("Discord Bot avatar updated to 2002 logo.");
+}
+
+async function initDashboard() {
+  const metaRes = await fetch(`/api/guilds/${GID}/discord-meta`);
+  const meta = await metaRes.json();
+  discordChannels = meta.channels || [];
+  discordCategories = meta.categories || [];
+  discordRoles = meta.roles || [];
+
+  const catSel = document.getElementById("cat-discord-cat");
+  catSel.innerHTML = '<option value="">No Discord Category (Top)</option>' +
+    discordCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+
+  const roleWrap = document.getElementById("cat-roles-wrap");
+  roleWrap.innerHTML = discordRoles.length ? discordRoles.map(r => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="cat-role-cb accent-[#E5E5E5]" value="${r.id}">
+      <span>@${r.name}</span>
+    </label>
+  `).join("") : '<span class="text-xs text-zinc-500">No roles found</span>';
+
+  const allowedWrap = document.getElementById("cat-allowed-roles-wrap");
+  allowedWrap.innerHTML = discordRoles.length ? discordRoles.map(r => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="cat-allowed-role-cb accent-[#E5E5E5]" value="${r.id}">
+      <span>@${r.name}</span>
+    </label>
+  `).join("") : '<span class="text-xs text-zinc-500">ทุกคนเปิดได้ (ไม่ต้องมียศ)</span>';
+
+  const chOpts = '<option value="">ปิดใช้งาน (Disabled)</option>' +
+    discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("");
+  document.getElementById("set-log").innerHTML = chOpts;
+  document.getElementById("set-trans").innerHTML = chOpts;
+  document.getElementById("panel-builder-channel").innerHTML = '<option value="">ยังไม่ส่ง (แค่บันทึกไว้ก่อน)</option>' +
+    discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("");
+
+  const emojis = meta.emojis || [];
+  const picker = document.getElementById("cat-emoji-picker");
+  if (emojis.length) {
+    picker.classList.remove("hidden");
+    picker.innerHTML = emojis.map(e => `
+      <button type="button" onclick="document.getElementById('cat-emoji').value='${e.tag}'" title=":${e.name}:" class="p-1 rounded hover:bg-[#1E1E22] transition">
+        <img src="${e.url}" class="w-5 h-5 object-contain" alt="${e.name}">
+      </button>
+    `).join("");
+  }
+
+  await Promise.all([loadOverview(), loadTickets(), loadCategories(), loadPanels(), loadTagsAndAR(), loadBlacklist(), loadSettingsAndLogs()]);
+}
+
+document.addEventListener("DOMContentLoaded", initDashboard);
+</script>
+{% endblock %}

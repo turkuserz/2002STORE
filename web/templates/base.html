@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Discord support tickets · {{ bot_full_name }}{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --arshi-bg: #090909;
+      --arshi-card: #101010;
+      --arshi-edge: #252525;
+      --arshi-text: #EEEEEE;
+      --arshi-muted: #BCBCBC;
+      --arshi-accent: #E5E5E5;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: #090909;
+      color: #EEEEEE;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    }
+    .arshi-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse at top, black 25%, transparent 78%);
+    }
+    .arshi-title {
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      color: #FFFFFF;
+      text-shadow: 0 1px 2px rgba(170, 170, 170, 0.28);
+    }
+    .arshi-card {
+      background: linear-gradient(180deg, rgba(20, 20, 22, 0.92) 0%, rgba(12, 12, 14, 0.92) 100%);
+      border: 1px solid #262629;
+      border-radius: 12px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px -12px rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(12px);
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+    .arshi-card:hover {
+      border-color: #3e3e44;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 18px 40px -12px rgba(0, 0, 0, 0.85);
+    }
+    .arshi-btn-primary {
+      position: relative;
+      overflow: hidden;
+      background: #E5E5E5;
+      color: #141414;
+      font-weight: 600;
+      border-radius: 8px;
+      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .arshi-btn-primary::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%, rgba(122,122,122,0.22) 100%);
+      pointer-events: none;
+    }
+    .arshi-btn-primary:hover { background: #FFFFFF; box-shadow: 0 0 24px rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+    .arshi-btn-primary:active { transform: scale(0.98); }
+    .arshi-btn-secondary {
+      background: #141416;
+      border: 1px solid #28282c;
+      color: #EEEEEE;
+      border-radius: 8px;
+      font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, background-color 0.2s ease;
+    }
+    .arshi-btn-secondary:hover { background: #1c1c20; border-color: #424248; transform: translateY(-1px); }
+    .arshi-btn-secondary:active { transform: scale(0.98); }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up { animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .arshi-input {
+      background: #0D0D0D;
+      border: 1.5px solid #252525;
+      border-radius: 7px;
+      color: #FFFFFF;
+    }
+    .arshi-input:focus { outline: none; border-color: #606060; }
+    .striped-header {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255,255,255,0.02),
+        rgba(255,255,255,0.02) 6px,
+        transparent 6px,
+        transparent 12px
+      );
+    }
+    @keyframes marquee {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+    .animate-marquee { display: flex; width: max-content; animation: marquee 28s linear infinite; }
+    .animate-marquee:hover { animation-play-state: paused; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col bg-[#090909] text-[#EEEEEE] antialiased relative">
+
+  <!-- Subtle ARSHI ambient background -->
+  <div class="pointer-events-none fixed inset-0 -z-10">
+    <div class="absolute inset-0 arshi-grid-bg"></div>
+    <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.06),transparent_55%)]"></div>
+    <div class="absolute inset-0 bg-gradient-to-b from-[#060606]/75 via-transparent to-[#060606]/95"></div>
+  </div>
+
+  <!-- Top Navbar -->
+  <header class="sticky top-0 z-40 border-b border-[#252525] bg-[#090909]/92 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-6">
+        <a href="/" class="flex items-center gap-2.5 font-bold text-white tracking-tight">
+          <img src="/static/img/2002-logo.jpg" alt="2002store" class="w-9 h-9 rounded-[7px] object-cover border border-[#252525]">
+          <span class="text-base arshi-title uppercase">2002STORE <span class="text-[#BCBCBC] font-semibold text-xs tracking-widest ml-1">TICKET</span></span>
+        </a>
+        <nav class="hidden md:flex items-center gap-1 text-sm">
+          <a href="/" class="px-3 py-1.5 rounded-[7px] transition {% if request.url.path == '/' %}bg-[#181818] text-white border border-[#383838]{% else %}text-[#BCBCBC] hover:text-white hover:bg-[#141414]{% endif %}" data-i18n="nav_home">Home</a>
+          <a href="/servers" class="px-3 py-1.5 rounded-[7px] transition {% if '/servers' in request.url.path %}bg-[#181818] text-white border border-[#383838]{% else %}text-[#BCBCBC] hover:text-white hover:bg-[#141414]{% endif %}" data-i18n="nav_dashboard">Dashboard</a>
+          <a href="/tickets" class="px-3 py-1.5 rounded-[7px] transition {% if '/tickets' in request.url.path %}bg-[#181818] text-white border border-[#383838]{% else %}text-[#BCBCBC] hover:text-white hover:bg-[#141414]{% endif %}" data-i18n="nav_my_tickets">My tickets</a>
+          <a href="{{ invite_url }}" target="_blank" class="px-3 py-1.5 rounded-[7px] text-[#BCBCBC] hover:text-white hover:bg-[#141414] transition" data-i18n="nav_invite">Invite bot</a>
+          <a href="{{ support_invite }}" target="_blank" class="px-3 py-1.5 rounded-[7px] text-[#BCBCBC] hover:text-white hover:bg-[#141414] transition" data-i18n="nav_contact">Contact us</a>
+        </nav>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div class="flex items-center bg-[#0D0D0D] border border-[#252525] rounded-[7px] p-0.5">
+          <button id="lang-th" onclick="setLang('th')" type="button">TH</button>
+          <button id="lang-en" onclick="setLang('en')" type="button">EN</button>
+        </div>
+
+        {% if user %}
+          <div class="flex items-center gap-2.5 bg-[#101010] border border-[#252525] rounded-[7px] px-3 py-1.5">
+            {% if user.avatar %}
+              <img src="{{ user.avatar }}" class="w-6 h-6 rounded-full" alt="avatar">
+            {% else %}
+              <div class="w-6 h-6 rounded-full bg-[#E5E5E5] text-[#141414] flex items-center justify-center text-xs font-bold">{{ user.username[0] }}</div>
+            {% endif %}
+            <span class="text-sm font-medium text-[#EEEEEE] hidden sm:inline">{{ user.username }}</span>
+            <a href="/auth/logout" class="text-xs text-[#BCBCBC] hover:text-white ml-1" data-i18n="nav_logout">Log out</a>
+          </div>
+        {% else %}
+          <a href="/auth/login" class="arshi-btn-secondary px-4 py-1.5 text-sm" data-i18n="nav_login">Log in</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 animate-fade-up">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-[#252525] bg-[#090909] py-8 mt-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#888888]">
+      <div>© 2026 {{ bot_full_name }} · ARSHI Edition</div>
+      <div class="flex items-center gap-6">
+        <a href="/terms" class="hover:text-[#EEEEEE] transition" data-i18n="footer_terms">Terms of Service</a>
+        <a href="/privacy" class="hover:text-[#EEEEEE] transition" data-i18n="footer_privacy">Privacy Policy</a>
+        <a href="{{ support_invite }}" target="_blank" class="hover:text-[#EEEEEE] transition" data-i18n="footer_support">Contact support on Discord</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/js/i18n.js"></script>
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <script>
+    function showToast(msg, ok = true) {
+      const wrap = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      el.className = `pointer-events-auto px-4 py-3 rounded-[7px] border text-xs font-semibold shadow-2xl transition-all duration-300 translate-y-2 opacity-0 ${
+        ok ? "bg-[#141414] border-[#383838] text-white" : "bg-rose-950/90 border-rose-500/50 text-rose-200"
+      }`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      requestAnimationFrame(() => { el.classList.remove("translate-y-2", "opacity-0"); });
+      setTimeout(() => {
+        el.classList.add("translate-y-2", "opacity-0");
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
