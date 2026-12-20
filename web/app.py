@@ -898,9 +898,9 @@ def create_app() -> FastAPI:
         conn = await db.get_db()
         try:
             cur = await conn.execute(
-                """INSERT INTO auto_messages (guild_id, channel_id, title, message, interval_minutes, enabled, last_sent_at, created_at)
-                   VALUES (?, ?, ?, ?, ?, 1, 0, ?)""",
-                (guild_id, str(body["channel_id"]).strip(), body.get("title", "").strip(), body["message"], interval_min, now),
+                """INSERT INTO auto_messages (guild_id, channel_id, title, message, media_url, interval_minutes, enabled, last_sent_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)""",
+                (guild_id, str(body["channel_id"]).strip(), body.get("title", "").strip(), body["message"], body.get("media_url", "").strip(), interval_min, now),
             )
             msg_id = cur.lastrowid
             await conn.commit()
@@ -937,5 +937,84 @@ def create_app() -> FastAPI:
         finally:
             await conn.close()
         return JSONResponse({"ok": True})
+
+    # Share / หาหาร System
+    @app.get("/api/guilds/{guild_id}/share")
+    async def api_get_share(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (guild_id,))
+            s = await cur.fetchone()
+            cur = await conn.execute("SELECT * FROM share_items WHERE guild_id = ? ORDER BY id ASC", (guild_id,))
+            items = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"settings": dict(s) if s else {}, "items": items})
+
+    @app.post("/api/guilds/{guild_id}/share/settings")
+    async def api_save_share_settings(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO share_settings (guild_id, panel_channel_id, waiting_channel_id, ticket_category_id, allowed_role_ids_json, admin_role_ids_json, panel_title, panel_desc, banner_url, footer_text, footer_icon_url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(guild_id) DO UPDATE SET
+                   panel_channel_id=excluded.panel_channel_id, waiting_channel_id=excluded.waiting_channel_id,
+                   ticket_category_id=excluded.ticket_category_id, allowed_role_ids_json=excluded.allowed_role_ids_json,
+                   admin_role_ids_json=excluded.admin_role_ids_json, panel_title=excluded.panel_title,
+                   panel_desc=excluded.panel_desc, banner_url=excluded.banner_url,
+                   footer_text=excluded.footer_text, footer_icon_url=excluded.footer_icon_url""",
+                (
+                    guild_id, body.get("panel_channel_id", ""), body.get("waiting_channel_id", ""),
+                    body.get("ticket_category_id", ""), json.dumps(body.get("allowed_role_ids", [])),
+                    json.dumps(body.get("admin_role_ids", [])), body.get("panel_title", ""),
+                    body.get("panel_desc", ""), body.get("banner_url", ""),
+                    body.get("footer_text", ""), body.get("footer_icon_url", ""),
+                ),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/share/items")
+    async def api_add_share_item(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                "INSERT INTO share_items (guild_id, name, slots, price, description, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (guild_id, body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), int(time.time())),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.delete("/api/guilds/{guild_id}/share/items/{item_id}")
+    async def api_del_share_item(request: Request, guild_id: str, item_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            await conn.execute("DELETE FROM share_items WHERE id = ? AND guild_id = ?", (item_id, guild_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/share/send")
+    async def api_send_share_panel(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        ok, msg = await bot_instance.send_share_panel(guild_id, str(body.get("channel_id", "")))
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return JSONResponse({"ok": True, "message_id": msg})
 
     return app

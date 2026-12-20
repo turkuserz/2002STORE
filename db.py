@@ -182,9 +182,52 @@ async def init_db() -> None:
                 channel_id TEXT NOT NULL,
                 title TEXT DEFAULT '',
                 message TEXT NOT NULL,
+                media_url TEXT DEFAULT '',
                 interval_minutes INTEGER DEFAULT 20,
                 enabled INTEGER DEFAULT 1,
                 last_sent_at INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS share_settings (
+                guild_id TEXT PRIMARY KEY,
+                panel_channel_id TEXT DEFAULT '',
+                waiting_channel_id TEXT DEFAULT '',
+                ticket_category_id TEXT DEFAULT '',
+                allowed_role_ids_json TEXT DEFAULT '[]',
+                admin_role_ids_json TEXT DEFAULT '[]',
+                panel_title TEXT DEFAULT '↷﹕หาหารเซ็ตติ้ง ₊˚⊹',
+                panel_desc TEXT DEFAULT '┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร\n  ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที',
+                banner_url TEXT DEFAULT '',
+                footer_text TEXT DEFAULT 'Powered by 2002store',
+                footer_icon_url TEXT DEFAULT '',
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS share_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                slots INTEGER DEFAULT 2,
+                price TEXT DEFAULT '0',
+                description TEXT DEFAULT '',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS share_rooms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                slots INTEGER NOT NULL,
+                price TEXT NOT NULL,
+                channel_id TEXT DEFAULT '',
+                message_id TEXT DEFAULT '',
+                member_ids_json TEXT DEFAULT '[]',
+                status TEXT DEFAULT 'waiting',
+                ticket_channel_id TEXT DEFAULT '',
                 created_at INTEGER NOT NULL,
                 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
             );
@@ -196,6 +239,10 @@ async def init_db() -> None:
             pass
         try:
             await db.execute("ALTER TABLE panels ADD COLUMN footer_icon_url TEXT DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE auto_messages ADD COLUMN media_url TEXT DEFAULT ''")
         except Exception:
             pass
         await db.commit()

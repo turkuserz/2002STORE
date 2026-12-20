@@ -56,6 +56,7 @@
     <button onclick="switchTab('panels')" data-tab="panels" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_panels">Ticket Panels</button>
     <button onclick="switchTab('replies')" data-tab="replies" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_replies">Tags &amp; Auto-Reply</button>
     <button onclick="switchTab('automsg')" data-tab="automsg" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_automsg">Auto-Broadcast (20m)</button>
+    <button onclick="switchTab('share')" data-tab="share" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_share">ระบบหาหาร (Share)</button>
     <button onclick="switchTab('blacklist')" data-tab="blacklist" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_blacklist">Blacklist</button>
     <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_settings">Settings &amp; FiveM</button>
   </div>
@@ -278,17 +279,83 @@
         <input id="am-title" type="text" placeholder="เช่น ประกาศจาก 2002store" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
       </div>
       <div>
-        <label class="text-xs text-zinc-400">ข้อความที่จะให้บอทส่ง</label>
-        <textarea id="am-message" rows="4" placeholder="พิมพ์ข้อความโปรโมท / แจ้งเตือน..." class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></textarea>
+        <label class="text-xs text-zinc-400">ข้อความที่จะให้บอทส่ง (ใส่ได้ทุกอิโมจิ รวม Nitro)</label>
+        <textarea id="am-message" rows="4" placeholder="พิมพ์ข้อความโปรโมท / อิโมจิ <:name:id>..." class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></textarea>
+        <div id="am-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 mt-1.5 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ลิงก์รูปภาพ / GIF / วิดีโอ (MP4, Tenor, Discord CDN - ไม่ใส่ก็ได้)</label>
+        <input id="am-media" type="text" placeholder="https://... (.png / .gif / .mp4)" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
       </div>
       <div>
         <label class="text-xs text-zinc-400">ส่งซ้ำทุกๆ (นาที)</label>
         <input id="am-interval" type="number" min="1" value="20" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
       </div>
-      <button onclick="saveAutoMessage()" class="arshi-btn-primary w-full py-2.5 text-sm">เพิ่มข้อความออโต้</button>
+      <div class="flex gap-2">
+        <button onclick="saveAutoMessage(false)" class="arshi-btn-secondary flex-1 py-2.5 text-sm">เพิ่มข้อความออโต้</button>
+        <button onclick="saveAutoMessage(true)" class="arshi-btn-primary flex-1 py-2.5 text-sm">บันทึก &amp; เทสส่งทันที</button>
+      </div>
     </div>
 
     <div class="lg:col-span-7 space-y-3" id="am-list"></div>
+  </section>
+
+  <!-- TAB: SHARE / ระบบหาหาร -->
+  <section id="tab-share" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-6 arshi-card p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">ตั้งค่าระบบหาหาร (Group Share)</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">ห้องส่งแผงหาหาร</label>
+          <select id="sh-panel-ch" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></select>
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">ห้องรอคนหาร</label>
+          <select id="sh-wait-ch" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></select>
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">หมวดหมู่เปิด Ticket เมื่อครบ</label>
+          <select id="sh-ticket-cat" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></select>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ยศที่กด "เข้าร่วม / ออก" ได้ (ถ้าไม่เลือก = ทุกคน)</label>
+        <div id="sh-allowed-roles" class="flex flex-wrap gap-1.5 mt-1.5"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ยศสูงสุดที่กด "ปิดห้อง" ได้ (Admin กดได้เสมอ)</label>
+        <div id="sh-admin-roles" class="flex flex-wrap gap-1.5 mt-1.5"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">หัวข้อแผงหาหาร</label>
+        <input id="sh-title" type="text" value="↷﹕หาหารเซ็ตติ้ง ₊˚⊹" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">รายละเอียดแผงหาหาร</label>
+        <textarea id="sh-desc" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร
+  ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที</textarea>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <input id="sh-banner" type="text" placeholder="ลิงก์รูป Banner" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-footer" type="text" value="Powered by 2002store" placeholder="ข้อความ Footer" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-footer-icon" type="text" placeholder="ลิงก์ไอคอน Footer" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+      </div>
+      <div class="flex gap-2">
+        <button onclick="saveShareSettings()" class="arshi-btn-secondary flex-1 py-2.5 text-xs">บันทึกการตั้งค่า</button>
+        <button onclick="sendSharePanel()" class="arshi-btn-primary flex-1 py-2.5 text-xs">ส่งแผงหาหารเข้า Discord</button>
+      </div>
+    </div>
+
+    <div class="lg:col-span-6 arshi-card p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">รายการหาร (กดเลือกตอนเปิดห้อง)</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <input id="sh-item-name" type="text" placeholder="ชื่อรายการ (เช่น ASPAS PRIME)" class="sm:col-span-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-item-slots" type="number" min="2" value="2" placeholder="จำนวนคน" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-item-price" type="text" placeholder="ราคา/คน (เช่น 249)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+      </div>
+      <button onclick="addShareItem()" class="arshi-btn-primary w-full py-2 text-xs">+ เพิ่มรายการหาร</button>
+      <div id="sh-items-list" class="space-y-2"></div>
+    </div>
   </section>
 
   <!-- TAB: BLACKLIST -->
@@ -725,24 +792,113 @@ async function loadAutoMessages() {
   `).join("") : '<div class="arshi-card p-6 text-center text-xs text-zinc-500">ยังไม่มีข้อความออโต้</div>';
 }
 
-async function saveAutoMessage() {
+async function saveAutoMessage(testNow = false) {
   const ch = document.getElementById("am-channel").value;
   const msg = document.getElementById("am-message").value.trim();
   if (!ch || !msg) return showToast("กรุณาเลือกห้องและใส่ข้อความ", false);
-  await fetch(`/api/guilds/${GID}/auto-messages`, {
+  const res = await fetch(`/api/guilds/${GID}/auto-messages`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
       channel_id: ch,
       title: document.getElementById("am-title").value,
       message: msg,
+      media_url: document.getElementById("am-media").value,
       interval_minutes: Number(document.getElementById("am-interval").value) || 20,
     })
   });
+  const saved = await res.json();
   document.getElementById("am-title").value = "";
   document.getElementById("am-message").value = "";
-  showToast("เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
+  document.getElementById("am-media").value = "";
+  if (testNow && saved.id) {
+    await sendAutoMessageNow(saved.id);
+  } else {
+    showToast("เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
+  }
   loadAutoMessages();
+}
+
+async function loadShare() {
+  const res = await fetch(`/api/guilds/${GID}/share`);
+  const d = await res.json();
+  const s = d.settings || {};
+  if (s.panel_channel_id) document.getElementById("sh-panel-ch").value = s.panel_channel_id;
+  if (s.waiting_channel_id) document.getElementById("sh-wait-ch").value = s.waiting_channel_id;
+  if (s.ticket_category_id) document.getElementById("sh-ticket-cat").value = s.ticket_category_id;
+  if (s.panel_title) document.getElementById("sh-title").value = s.panel_title;
+  if (s.panel_desc) document.getElementById("sh-desc").value = s.panel_desc;
+  document.getElementById("sh-banner").value = s.banner_url || "";
+  if (s.footer_text) document.getElementById("sh-footer").value = s.footer_text;
+  document.getElementById("sh-footer-icon").value = s.footer_icon_url || "";
+
+  const allowedSet = new Set(JSON.parse(s.allowed_role_ids_json || "[]"));
+  document.querySelectorAll(".sh-allowed-cb").forEach(cb => { cb.checked = allowedSet.has(cb.value); });
+  const adminSet = new Set(JSON.parse(s.admin_role_ids_json || "[]"));
+  document.querySelectorAll(".sh-admin-cb").forEach(cb => { cb.checked = adminSet.has(cb.value); });
+
+  document.getElementById("sh-items-list").innerHTML = d.items.length ? d.items.map(it => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
+      <div><strong class="text-white">${it.name}</strong> <span class="text-zinc-400 ml-2">หาร ${it.slots} คน · ฿${it.price}/คน</span></div>
+      <button onclick="delShareItem(${it.id})" class="text-rose-400">ลบ</button>
+    </div>
+  `).join("") : '<div class="text-xs text-zinc-500">ยังไม่มีรายการหาร</div>';
+}
+
+async function saveShareSettings() {
+  const allowed = Array.from(document.querySelectorAll(".sh-allowed-cb:checked")).map(x => x.value);
+  const admins = Array.from(document.querySelectorAll(".sh-admin-cb:checked")).map(x => x.value);
+  await fetch(`/api/guilds/${GID}/share/settings`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      panel_channel_id: document.getElementById("sh-panel-ch").value,
+      waiting_channel_id: document.getElementById("sh-wait-ch").value,
+      ticket_category_id: document.getElementById("sh-ticket-cat").value,
+      allowed_role_ids: allowed,
+      admin_role_ids: admins,
+      panel_title: document.getElementById("sh-title").value,
+      panel_desc: document.getElementById("sh-desc").value,
+      banner_url: document.getElementById("sh-banner").value,
+      footer_text: document.getElementById("sh-footer").value,
+      footer_icon_url: document.getElementById("sh-footer-icon").value,
+    })
+  });
+  showToast("บันทึกการตั้งค่าหาหารแล้ว!");
+}
+
+async function addShareItem() {
+  const name = document.getElementById("sh-item-name").value.trim();
+  if (!name) return showToast("กรุณาใส่ชื่อรายการ", false);
+  await fetch(`/api/guilds/${GID}/share/items`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      name,
+      slots: Number(document.getElementById("sh-item-slots").value) || 2,
+      price: document.getElementById("sh-item-price").value.trim() || "0",
+    })
+  });
+  document.getElementById("sh-item-name").value = "";
+  loadShare();
+}
+
+async function delShareItem(id) {
+  await fetch(`/api/guilds/${GID}/share/items/${id}`, {method: "DELETE"});
+  loadShare();
+}
+
+async function sendSharePanel() {
+  await saveShareSettings();
+  const ch = document.getElementById("sh-panel-ch").value;
+  if (!ch) return showToast("กรุณาเลือกห้องส่งแผงหาหาร", false);
+  const res = await fetch(`/api/guilds/${GID}/share/send`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({channel_id: ch})
+  });
+  if (res.ok) showToast("ส่งแผงหาหารเข้า Discord เรียบร้อยแล้ว!");
+  else showToast("ส่งไม่สำเร็จ กรุณาตรวจสอบสิทธิ์บอท", false);
 }
 
 async function sendAutoMessageNow(id) {
@@ -859,6 +1015,7 @@ async function initDashboard() {
 
   const emojis = meta.emojis || [];
   const picker = document.getElementById("cat-emoji-picker");
+  const amPicker = document.getElementById("am-emoji-picker");
   if (emojis.length) {
     picker.classList.remove("hidden");
     picker.innerHTML = emojis.map(e => `
@@ -866,9 +1023,31 @@ async function initDashboard() {
         <img src="${e.url}" class="w-5 h-5 object-contain" alt="${e.name}">
       </button>
     `).join("");
+    amPicker.classList.remove("hidden");
+    amPicker.innerHTML = emojis.map(e => `
+      <button type="button" onclick="document.getElementById('am-message').value+=' ${e.tag}'" title=":${e.name}:" class="p-1 rounded hover:bg-[#1E1E22] transition">
+        <img src="${e.url}" class="w-5 h-5 object-contain" alt="${e.name}">
+      </button>
+    `).join("");
   }
 
-  await Promise.all([loadOverview(), loadTickets(), loadCategories(), loadPanels(), loadTagsAndAR(), loadAutoMessages(), loadBlacklist(), loadSettingsAndLogs()]);
+  const shChOpts = discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("");
+  document.getElementById("sh-panel-ch").innerHTML = shChOpts;
+  document.getElementById("sh-wait-ch").innerHTML = shChOpts;
+  document.getElementById("sh-ticket-cat").innerHTML = '<option value="">ด้านบนสุด</option>' +
+    discordCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+  document.getElementById("sh-allowed-roles").innerHTML = discordRoles.map(r => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="sh-allowed-cb accent-[#E5E5E5]" value="${r.id}"><span>@${r.name}</span>
+    </label>
+  `).join("");
+  document.getElementById("sh-admin-roles").innerHTML = discordRoles.map(r => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="sh-admin-cb accent-[#E5E5E5]" value="${r.id}"><span>@${r.name}</span>
+    </label>
+  `).join("");
+
+  await Promise.all([loadOverview(), loadTickets(), loadCategories(), loadPanels(), loadTagsAndAR(), loadAutoMessages(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
 }
 
 document.addEventListener("DOMContentLoaded", initDashboard);

@@ -291,6 +291,26 @@ class Store2002Bot(commands.Bot):
                     await conn.close()
                 await interaction.response.send_modal(RatingFeedbackModal(int(t_id), int(stars)))
                 return
+            if cid.startswith("2002_share_open:"):
+                await self.handle_share_open(interaction)
+                return
+            if cid.startswith("2002_share_waiting:"):
+                await self.handle_share_waiting(interaction)
+                return
+            if cid.startswith("2002_share_pick:"):
+                values = interaction.data.get("values", [])
+                if values:
+                    await self.handle_share_create_room(interaction, int(values[0]))
+                return
+            if cid.startswith("2002_share_join:"):
+                await self.handle_share_join(interaction, int(cid.split(":")[1]))
+                return
+            if cid.startswith("2002_share_leave:"):
+                await self.handle_share_leave(interaction, int(cid.split(":")[1]))
+                return
+            if cid.startswith("2002_share_close:"):
+                await self.handle_share_close(interaction, int(cid.split(":")[1]))
+                return
 
     async def handle_open_category(self, interaction: discord.Interaction, cat_id: int) -> None:
         if not interaction.guild:
@@ -772,12 +792,17 @@ class Store2002Bot(commands.Bot):
         ch = self.get_channel(int(ch_id))
         if not isinstance(ch, discord.TextChannel):
             return False
+        media = (row.get("media_url") or "").strip()
+        is_video = any(media.lower().split("?")[0].endswith(ext) for ext in (".mp4", ".mov", ".webm"))
         if row.get("title"):
             embed = discord.Embed(title=row["title"], description=row["message"], color=0xE5E5E5)
+            if media and not is_video:
+                embed.set_image(url=media)
             embed.set_footer(text="2002store Auto-Broadcast")
-            await ch.send(embed=embed)
+            await ch.send(content=media if is_video else None, embed=embed)
         else:
-            await ch.send(row["message"])
+            content_out = f"{row['message']}\n{media}".strip() if media else row["message"]
+            await ch.send(content_out)
         conn = await db.get_db()
         try:
             await conn.execute("UPDATE auto_messages SET last_sent_at = ? WHERE id = ?", (int(time.time()), row["id"]))
@@ -807,6 +832,326 @@ class Store2002Bot(commands.Bot):
     @auto_message_loop.before_loop
     async def _wait_ready_msg(self) -> None:
         await self.wait_until_ready()
+
+    # ---------------- SHARE / หาหาร SYSTEM ----------------
+    def _has_any_role(self, member: discord.Member, role_ids: list[str], allow_admin: bool = True) -> bool:
+        if allow_admin and member.guild_permissions.administrator:
+            return True
+        if not role_ids:
+            return False
+        m_roles = {str(r.id) for r in member.roles}
+        return any(rid in m_roles for rid in role_ids)
+
+    def _build_share_room_embed(self, room: dict[str, Any], settings: dict[str, Any]) -> discord.Embed:
+        member_ids = json.loads(room.get("member_ids_json") or "[]")
+        slots = int(room["slots"])
+        is_full = room["status"] == "full" or len(member_ids) >= slots
+        if room["status"] == "closed":
+            status_line = "  ﹒ ปิดห้องแล้ว"
+            color = 0x52525B
+        elif is_full:
+            ch_ref = f"<#{room['ticket_channel_id']}>" if room.get("ticket_channel_id") else "เปิด Ticket แล้ว"
+            status_line = f"  ﹒ ครบแล้ว → {ch_ref}"
+            color = 0x22C55E
+        else:
+            status_line = f"  ﹒ กำลังรอคน ({len(member_ids)}/{slots} คน)"
+            color = 0xE5E5E5
+
+        members_str = "\n".join(f"• <@{uid}>" for uid in member_ids) if member_ids else "• ยังไม่มีผู้เข้าร่วม"
+        desc = (
+            f"↷︰ **{room['item_name']}** ₊˚⊹\n"
+            f"┆ หาร `{slots}` คน · ฿{room['price']}/คน\n"
+            f"{status_line}\n\n"
+            f"{members_str}"
+        )
+        embed = discord.Embed(description=desc, color=color)
+        if settings.get("footer_text"):
+            embed.set_footer(text=settings["footer_text"], icon_url=settings.get("footer_icon_url") or None)
+        return embed
+
+    def _build_share_room_view(self, room_id: int, disabled: bool = False) -> discord.ui.View:
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(label="เข้าร่วม", emoji="✅", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_join:{room_id}", disabled=disabled))
+        view.add_item(discord.ui.Button(label="ออก", emoji="⚫", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_leave:{room_id}", disabled=disabled))
+        view.add_item(discord.ui.Button(label="ปิดห้อง", emoji="🔒", style=discord.ButtonStyle.danger, custom_id=f"2002_share_close:{room_id}", disabled=disabled))
+        return view
+
+    async def send_share_panel(self, guild_id: str, channel_id: str) -> tuple[bool, str]:
+        if not channel_id.isdigit():
+            return False, "Invalid channel ID"
+        ch = self.get_channel(int(channel_id))
+        if not isinstance(ch, discord.TextChannel):
+            return False, "Bot cannot find that text channel"
+
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (guild_id,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+            cur = await conn.execute("SELECT * FROM share_items WHERE guild_id = ? ORDER BY id ASC", (guild_id,))
+            items = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT COUNT(*) AS c FROM share_rooms WHERE guild_id = ? AND status = 'waiting'", (guild_id,))
+            waiting_cnt = (await cur.fetchone())["c"]
+        finally:
+            await conn.close()
+
+        items_text = "\n".join(
+            f"» **{it['name']}**\n┆ หาร {it['slots']} คน · **฿{it['price']}/คน**"
+            for it in items
+        ) or "ยังไม่มีรายการหาร"
+
+        waiting_ch_ref = f"<#{settings['waiting_channel_id']}>" if settings.get("waiting_channel_id") else ch.mention
+        desc = (
+            f"{settings.get('panel_title') or '↷︰ หาหารเซ็ตติ้ง ₊˚⊹'}\n"
+            f"{settings.get('panel_desc') or '┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร'}\n\n"
+            f"{items_text}\n\n"
+            f"ห้องที่รออยู่ `{waiting_cnt}` ห้อง · {waiting_ch_ref}"
+        )
+        embed = discord.Embed(description=desc, color=0x18181B)
+        if settings.get("banner_url"):
+            embed.set_image(url=settings["banner_url"])
+        if settings.get("footer_text"):
+            embed.set_footer(text=settings["footer_text"], icon_url=settings.get("footer_icon_url") or None)
+
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(label="หาหาร / เข้าร่วม", emoji="🤝", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_open:{guild_id}"))
+        view.add_item(discord.ui.Button(label="ห้องที่รออยู่", emoji="📋", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_waiting:{guild_id}"))
+        msg = await ch.send(embed=embed, view=view)
+        return True, str(msg.id)
+
+    async def handle_share_open(self, interaction: discord.Interaction) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+            allowed = json.loads(settings.get("allowed_role_ids_json") or "[]")
+            if allowed and not self._has_any_role(interaction.user, allowed):
+                await interaction.response.send_message("⛔ เฉพาะยศที่ตั้งไว้เท่านั้นที่กดหาหารได้ครับ", ephemeral=True)
+                return
+            cur = await conn.execute("SELECT * FROM share_items WHERE guild_id = ? ORDER BY id ASC", (gid,))
+            items = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+
+        if not items:
+            await interaction.response.send_message("ยังไม่มีรายการหารในเซิร์ฟเวอร์นี้", ephemeral=True)
+            return
+
+        options = [
+            discord.SelectOption(
+                label=it["name"][:100],
+                value=str(it["id"]),
+                description=f"หาร {it['slots']} คน · ฿{it['price']}/คน"[:100],
+            )
+            for it in items[:25]
+        ]
+        view = discord.ui.View(timeout=120)
+        view.add_item(discord.ui.Select(placeholder="เลือกรายการหารด้านล่าง...", options=options, custom_id=f"2002_share_pick:{gid}"))
+        await interaction.response.send_message("เลือกรายการหารด้านล่าง:", view=view, ephemeral=True)
+
+    async def handle_share_waiting(self, interaction: discord.Interaction) -> None:
+        if not interaction.guild:
+            return
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_rooms WHERE guild_id = ? AND status = 'waiting' ORDER BY id DESC LIMIT 15", (str(interaction.guild_id),))
+            rooms = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        if not rooms:
+            await interaction.response.send_message("ตอนนี้ยังไม่มีห้องที่รอคนหารครับ", ephemeral=True)
+            return
+        lines = []
+        for r in rooms:
+            cnt = len(json.loads(r.get("member_ids_json") or "[]"))
+            lines.append(f"• **{r['item_name']}** ({cnt}/{r['slots']} คน) — ฿{r['price']}/คน <#{r['channel_id']}>")
+        await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+    async def handle_share_create_room(self, interaction: discord.Interaction, item_id: int) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_items WHERE id = ? AND guild_id = ?", (item_id, gid))
+            item = await cur.fetchone()
+            if not item:
+                await interaction.response.send_message("ไม่พบรายการหารนี้", ephemeral=True)
+                return
+            item = dict(item)
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+
+            target_ch = interaction.channel
+            if settings.get("waiting_channel_id") and settings["waiting_channel_id"].isdigit():
+                found = interaction.guild.get_channel(int(settings["waiting_channel_id"]))
+                if isinstance(found, discord.TextChannel):
+                    target_ch = found
+
+            now = int(time.time())
+            members = [str(interaction.user.id)]
+            cur = await conn.execute(
+                """INSERT INTO share_rooms (guild_id, item_id, item_name, slots, price, channel_id, member_ids_json, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?)""",
+                (gid, item["id"], item["name"], item["slots"], item["price"], str(target_ch.id), json.dumps(members), now),
+            )
+            room_id = cur.lastrowid
+            await conn.commit()
+            cur = await conn.execute("SELECT * FROM share_rooms WHERE id = ?", (room_id,))
+            room = dict(await cur.fetchone())
+        finally:
+            await conn.close()
+
+        embed = self._build_share_room_embed(room, settings)
+        msg = await target_ch.send(embed=embed, view=self._build_share_room_view(room_id))
+        conn = await db.get_db()
+        try:
+            await conn.execute("UPDATE share_rooms SET message_id = ? WHERE id = ?", (str(msg.id), room_id))
+            await conn.commit()
+        finally:
+            await conn.close()
+        await interaction.response.send_message(f"✅ เปิดห้องหาหาร **{item['name']}** แล้วที่ {target_ch.mention}", ephemeral=True)
+
+    async def handle_share_join(self, interaction: discord.Interaction, room_id: int) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+            allowed = json.loads(settings.get("allowed_role_ids_json") or "[]")
+            if allowed and not self._has_any_role(interaction.user, allowed):
+                await interaction.response.send_message("⛔ เฉพาะยศที่ตั้งไว้เท่านั้นที่กดเข้าร่วมได้ครับ", ephemeral=True)
+                return
+
+            cur = await conn.execute("SELECT * FROM share_rooms WHERE id = ?", (room_id,))
+            room = await cur.fetchone()
+            if not room or room["status"] != "waiting":
+                await interaction.response.send_message("ห้องนี้ครบคนหรือปิดไปแล้วครับ", ephemeral=True)
+                return
+            room = dict(room)
+            members = json.loads(room.get("member_ids_json") or "[]")
+            uid = str(interaction.user.id)
+            if uid in members:
+                await interaction.response.send_message("คุณอยู่ในห้องนี้แล้วครับ", ephemeral=True)
+                return
+            members.append(uid)
+            is_full = len(members) >= int(room["slots"])
+            new_status = "full" if is_full else "waiting"
+            ticket_ch_id = ""
+
+            if is_full:
+                overwrites: dict[discord.Role | discord.Member, discord.PermissionOverwrite] = {
+                    interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                    interaction.guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True),
+                }
+                for m_id in members:
+                    mem = interaction.guild.get_member(int(m_id))
+                    if mem:
+                        overwrites[mem] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                for rid in json.loads(settings.get("admin_role_ids_json") or "[]"):
+                    role = interaction.guild.get_role(int(rid))
+                    if role:
+                        overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                parent = interaction.guild.get_channel(int(settings["ticket_category_id"])) if settings.get("ticket_category_id", "").isdigit() else None
+                t_ch = await interaction.guild.create_text_channel(
+                    name=f"share-{room_id:04d}",
+                    category=parent if isinstance(parent, discord.CategoryChannel) else None,
+                    overwrites=overwrites,
+                )
+                ticket_ch_id = str(t_ch.id)
+                mentions = " ".join(f"<@{m}>" for m in members)
+                await t_ch.send(
+                    content=mentions,
+                    embed=discord.Embed(
+                        title=f"🤝 ห้องหารครบแล้ว · {room['item_name']}",
+                        description=f"หาร **{room['slots']}** คน · **฿{room['price']}/คน**\nผู้เข้าร่วมครบทุกคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ",
+                        color=0x22C55E,
+                    ),
+                    view=TicketControlView(self),
+                )
+
+            await conn.execute(
+                "UPDATE share_rooms SET member_ids_json = ?, status = ?, ticket_channel_id = ? WHERE id = ?",
+                (json.dumps(members), new_status, ticket_ch_id, room_id),
+            )
+            await conn.commit()
+            room["member_ids_json"] = json.dumps(members)
+            room["status"] = new_status
+            room["ticket_channel_id"] = ticket_ch_id
+        finally:
+            await conn.close()
+
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, disabled=is_full))
+
+    async def handle_share_leave(self, interaction: discord.Interaction, room_id: int) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+            allowed = json.loads(settings.get("allowed_role_ids_json") or "[]")
+            if allowed and not self._has_any_role(interaction.user, allowed):
+                await interaction.response.send_message("⛔ เฉพาะยศที่ตั้งไว้เท่านั้นที่กดออกได้ครับ", ephemeral=True)
+                return
+
+            cur = await conn.execute("SELECT * FROM share_rooms WHERE id = ?", (room_id,))
+            room = await cur.fetchone()
+            if not room or room["status"] != "waiting":
+                await interaction.response.send_message("ไม่สามารถออกจากห้องนี้ได้แล้วครับ", ephemeral=True)
+                return
+            room = dict(room)
+            members = json.loads(room.get("member_ids_json") or "[]")
+            uid = str(interaction.user.id)
+            if uid not in members:
+                await interaction.response.send_message("คุณไม่ได้อยู่ในห้องนี้ครับ", ephemeral=True)
+                return
+            members.remove(uid)
+            await conn.execute("UPDATE share_rooms SET member_ids_json = ? WHERE id = ?", (json.dumps(members), room_id))
+            await conn.commit()
+            room["member_ids_json"] = json.dumps(members)
+        finally:
+            await conn.close()
+
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id))
+
+    async def handle_share_close(self, interaction: discord.Interaction, room_id: int) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+            s_row = await cur.fetchone()
+            settings = dict(s_row) if s_row else {}
+            admin_roles = json.loads(settings.get("admin_role_ids_json") or "[]")
+            if not self._has_any_role(interaction.user, admin_roles, allow_admin=True):
+                await interaction.response.send_message("🔒 เฉพาะยศสูงสุดที่ตั้งไว้ (หรือแอดมิน) เท่านั้นที่กดปิดห้องได้ครับ", ephemeral=True)
+                return
+
+            cur = await conn.execute("SELECT * FROM share_rooms WHERE id = ?", (room_id,))
+            room = await cur.fetchone()
+            if not room:
+                await interaction.response.send_message("ไม่พบห้องนี้", ephemeral=True)
+                return
+            room = dict(room)
+            await conn.execute("UPDATE share_rooms SET status = 'closed' WHERE id = ?", (room_id,))
+            await conn.commit()
+            room["status"] = "closed"
+        finally:
+            await conn.close()
+
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, disabled=True))
 
     async def _register_commands(self) -> None:
         bot = self
