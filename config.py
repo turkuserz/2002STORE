@@ -26,3 +26,7 @@ DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "data" / "2002store.db")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR = DB_PATH.parent / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)

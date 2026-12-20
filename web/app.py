@@ -937,6 +937,8 @@ def create_app() -> FastAPI:
         safe_name = f"{guild_id}_{int(time.time())}_{secrets.token_hex(4)}{ext}"
         dest = config.UPLOAD_DIR / safe_name
         data = await file.read()
+        if len(data) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="File too large (max 25MB)")
         dest.write_bytes(data)
         return JSONResponse({"ok": True, "media_ref": f"local:{safe_name}", "filename": file.filename})
 
@@ -957,16 +959,29 @@ def create_app() -> FastAPI:
     async def api_import_backup(request: Request, guild_id: str) -> JSONResponse:
         await _require_guild_access(request, guild_id)
         data = await request.json()
+        allowed_cols = {
+            "categories": {"guild_id", "name", "emoji", "description", "support_role_ids_json", "allowed_role_ids_json", "discord_category_id", "channel_naming", "welcome_message", "questions_json", "created_at"},
+            "panels": {"guild_id", "title", "description", "color", "footer", "footer_icon_url", "image_url", "thumbnail_url", "style", "category_ids_json", "channel_id", "message_id", "created_at"},
+            "tags": {"guild_id", "name", "content", "created_by", "created_at"},
+            "auto_replies": {"guild_id", "keyword", "match_type", "response", "enabled", "created_at"},
+            "auto_messages": {"guild_id", "channel_id", "title", "message", "media_url", "interval_minutes", "enabled", "last_sent_at", "created_at"},
+            "blacklist": {"guild_id", "user_id", "username", "reason", "added_by", "created_at"},
+            "share_items": {"guild_id", "name", "slots", "price", "description", "created_at"},
+        }
         conn = await db.get_db()
         try:
-            for tbl in ("categories", "panels", "tags", "auto_replies", "auto_messages", "blacklist", "share_items"):
+            for tbl, valid_cols in allowed_cols.items():
                 await conn.execute(f"DELETE FROM {tbl} WHERE guild_id = ?", (guild_id,))
                 for row in data.get(tbl, []):
+                    if not isinstance(row, dict):
+                        continue
                     row["guild_id"] = guild_id
-                    row.pop("id", None)
-                    cols = ",".join(row.keys())
-                    qs = ",".join("?" for _ in row)
-                    await conn.execute(f"INSERT INTO {tbl} ({cols}) VALUES ({qs})", list(row.values()))
+                    safe_row = {k: v for k, v in row.items() if k in valid_cols}
+                    if not safe_row:
+                        continue
+                    cols = ",".join(safe_row.keys())
+                    qs = ",".join("?" for _ in safe_row)
+                    await conn.execute(f"INSERT INTO {tbl} ({cols}) VALUES ({qs})", list(safe_row.values()))
             await conn.commit()
         finally:
             await conn.close()
