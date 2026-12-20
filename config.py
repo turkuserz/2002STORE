@@ -22,5 +22,7 @@ SESSION_SECRET = os.getenv("SESSION_SECRET", "2002store-change-this-secret-key-i
 # Allows previewing the dashboard locally when Discord OAuth is not configured yet
 ALLOW_DEV_LOGIN = os.getenv("ALLOW_DEV_LOGIN", "true").lower() in ("1", "true", "yes")
 
-DB_PATH = BASE_DIR / "data" / "2002store.db"
+DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "data" / "2002store.db")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR = DB_PATH.parent / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

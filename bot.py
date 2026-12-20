@@ -793,16 +793,26 @@ class Store2002Bot(commands.Bot):
         if not isinstance(ch, discord.TextChannel):
             return False
         media = (row.get("media_url") or "").strip()
-        is_video = any(media.lower().split("?")[0].endswith(ext) for ext in (".mp4", ".mov", ".webm"))
+        local_file = None
+        if media.startswith("local:"):
+            fpath = config.UPLOAD_DIR / media.replace("local:", "", 1)
+            if fpath.exists():
+                local_file = discord.File(str(fpath), filename=fpath.name)
+
+        is_video = any(media.lower().split("?")[0].endswith(ext) for ext in (".mp4", ".mkv", ".mov", ".avi", ".webm"))
         if row.get("title"):
             embed = discord.Embed(title=row["title"], description=row["message"], color=0xE5E5E5)
-            if media and not is_video:
+            if media and not local_file and not is_video:
                 embed.set_image(url=media)
             embed.set_footer(text="2002store Auto-Broadcast")
-            await ch.send(content=media if is_video else None, embed=embed)
+            await ch.send(
+                content=(media if (is_video and not local_file) else None),
+                embed=embed,
+                file=local_file if local_file else discord.utils.MISSING,
+            )
         else:
-            content_out = f"{row['message']}\n{media}".strip() if media else row["message"]
-            await ch.send(content_out)
+            content_out = f"{row['message']}\n{media}".strip() if (media and not local_file) else row["message"]
+            await ch.send(content_out, file=local_file if local_file else discord.utils.MISSING)
         conn = await db.get_db()
         try:
             await conn.execute("UPDATE auto_messages SET last_sent_at = ? WHERE id = ?", (int(time.time()), row["id"]))
@@ -915,8 +925,18 @@ class Store2002Bot(commands.Bot):
             embed.set_footer(text=settings["footer_text"], icon_url=settings.get("footer_icon_url") or None)
 
         view = discord.ui.View(timeout=None)
-        view.add_item(discord.ui.Button(label=(settings.get("btn_join_text") or "หาหาร / เข้าร่วม")[:80], emoji="🤝", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_open:{guild_id}"))
-        view.add_item(discord.ui.Button(label=(settings.get("btn_waiting_text") or "ห้องที่รออยู่")[:80], emoji="📋", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_waiting:{guild_id}"))
+        view.add_item(discord.ui.Button(
+            label=(settings.get("btn_join_text") or "หาหาร / เข้าร่วม")[:80],
+            emoji=_parse_emoji(settings.get("btn_join_emoji") or "🤝"),
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"2002_share_open:{guild_id}",
+        ))
+        view.add_item(discord.ui.Button(
+            label=(settings.get("btn_waiting_text") or "ห้องที่รออยู่")[:80],
+            emoji=_parse_emoji(settings.get("btn_waiting_emoji") or "📋"),
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"2002_share_waiting:{guild_id}",
+        ))
         msg = await ch.send(embed=embed, view=view)
         return True, str(msg.id)
 

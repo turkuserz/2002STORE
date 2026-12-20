@@ -201,7 +201,9 @@ async def init_db() -> None:
                 panel_desc TEXT DEFAULT '┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร\n  ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที',
                 panel_color TEXT DEFAULT '#18181b',
                 btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม',
+                btn_join_emoji TEXT DEFAULT '🤝',
                 btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่',
+                btn_waiting_emoji TEXT DEFAULT '📋',
                 ticket_naming TEXT DEFAULT 'share-{num}',
                 welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!',
                 banner_url TEXT DEFAULT '',
@@ -254,6 +256,8 @@ async def init_db() -> None:
             "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม'",
             "ALTER TABLE share_settings ADD COLUMN btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่'",
+            "ALTER TABLE share_settings ADD COLUMN btn_join_emoji TEXT DEFAULT '🤝'",
+            "ALTER TABLE share_settings ADD COLUMN btn_waiting_emoji TEXT DEFAULT '📋'",
             "ALTER TABLE share_settings ADD COLUMN ticket_naming TEXT DEFAULT 'share-{num}'",
             "ALTER TABLE share_settings ADD COLUMN welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!'",
         ):

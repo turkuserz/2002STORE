@@ -6,7 +6,7 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -927,6 +927,51 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Could not send to that channel")
         return JSONResponse({"ok": True})
 
+    @app.post("/api/guilds/{guild_id}/auto-messages/upload")
+    async def api_upload_auto_media(request: Request, guild_id: str, file: UploadFile = File(...)) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        ext = Path(file.filename or "").suffix.lower()
+        allowed_exts = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".gif", ".png", ".jpg", ".jpeg", ".webp"}
+        if ext not in allowed_exts:
+            raise HTTPException(status_code=400, detail="Unsupported file type")
+        safe_name = f"{guild_id}_{int(time.time())}_{secrets.token_hex(4)}{ext}"
+        dest = config.UPLOAD_DIR / safe_name
+        data = await file.read()
+        dest.write_bytes(data)
+        return JSONResponse({"ok": True, "media_ref": f"local:{safe_name}", "filename": file.filename})
+
+    @app.get("/api/guilds/{guild_id}/backup")
+    async def api_export_backup(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            out: dict[str, Any] = {}
+            for tbl in ("guilds", "categories", "panels", "tags", "auto_replies", "auto_messages", "blacklist", "share_settings", "share_items"):
+                cur = await conn.execute(f"SELECT * FROM {tbl} WHERE guild_id = ?", (guild_id,))
+                out[tbl] = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse(out)
+
+    @app.post("/api/guilds/{guild_id}/restore")
+    async def api_import_backup(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        data = await request.json()
+        conn = await db.get_db()
+        try:
+            for tbl in ("categories", "panels", "tags", "auto_replies", "auto_messages", "blacklist", "share_items"):
+                await conn.execute(f"DELETE FROM {tbl} WHERE guild_id = ?", (guild_id,))
+                for row in data.get(tbl, []):
+                    row["guild_id"] = guild_id
+                    row.pop("id", None)
+                    cols = ",".join(row.keys())
+                    qs = ",".join("?" for _ in row)
+                    await conn.execute(f"INSERT INTO {tbl} ({cols}) VALUES ({qs})", list(row.values()))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
     @app.delete("/api/guilds/{guild_id}/auto-messages/{msg_id}")
     async def api_delete_auto_message(request: Request, guild_id: str, msg_id: int) -> JSONResponse:
         await _require_guild_access(request, guild_id)
@@ -959,14 +1004,15 @@ def create_app() -> FastAPI:
         conn = await db.get_db()
         try:
             await conn.execute(
-                """INSERT INTO share_settings (guild_id, panel_channel_id, waiting_channel_id, ticket_category_id, allowed_role_ids_json, admin_role_ids_json, panel_title, panel_desc, panel_color, btn_join_text, btn_waiting_text, ticket_naming, welcome_message, banner_url, footer_text, footer_icon_url)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO share_settings (guild_id, panel_channel_id, waiting_channel_id, ticket_category_id, allowed_role_ids_json, admin_role_ids_json, panel_title, panel_desc, panel_color, btn_join_text, btn_join_emoji, btn_waiting_text, btn_waiting_emoji, ticket_naming, welcome_message, banner_url, footer_text, footer_icon_url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(guild_id) DO UPDATE SET
                    panel_channel_id=excluded.panel_channel_id, waiting_channel_id=excluded.waiting_channel_id,
                    ticket_category_id=excluded.ticket_category_id, allowed_role_ids_json=excluded.allowed_role_ids_json,
                    admin_role_ids_json=excluded.admin_role_ids_json, panel_title=excluded.panel_title,
                    panel_desc=excluded.panel_desc, panel_color=excluded.panel_color,
-                   btn_join_text=excluded.btn_join_text, btn_waiting_text=excluded.btn_waiting_text,
+                   btn_join_text=excluded.btn_join_text, btn_join_emoji=excluded.btn_join_emoji,
+                   btn_waiting_text=excluded.btn_waiting_text, btn_waiting_emoji=excluded.btn_waiting_emoji,
                    ticket_naming=excluded.ticket_naming, welcome_message=excluded.welcome_message,
                    banner_url=excluded.banner_url, footer_text=excluded.footer_text,
                    footer_icon_url=excluded.footer_icon_url""",
@@ -975,7 +1021,8 @@ def create_app() -> FastAPI:
                     body.get("ticket_category_id", ""), json.dumps(body.get("allowed_role_ids", [])),
                     json.dumps(body.get("admin_role_ids", [])), body.get("panel_title", ""),
                     body.get("panel_desc", ""), body.get("panel_color", "#18181b"),
-                    body.get("btn_join_text", "หาหาร / เข้าร่วม"), body.get("btn_waiting_text", "ห้องที่รออยู่"),
+                    body.get("btn_join_text", "หาหาร / เข้าร่วม"), body.get("btn_join_emoji", "🤝"),
+                    body.get("btn_waiting_text", "ห้องที่รออยู่"), body.get("btn_waiting_emoji", "📋"),
                     body.get("ticket_naming", "share-{num}"), body.get("welcome_message", ""),
                     body.get("banner_url", ""), body.get("footer_text", ""), body.get("footer_icon_url", ""),
                 ),
@@ -989,12 +1036,19 @@ def create_app() -> FastAPI:
     async def api_add_share_item(request: Request, guild_id: str) -> JSONResponse:
         await _require_guild_access(request, guild_id)
         body = await request.json()
+        item_id = body.get("id")
         conn = await db.get_db()
         try:
-            await conn.execute(
-                "INSERT INTO share_items (guild_id, name, slots, price, description, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (guild_id, body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), int(time.time())),
-            )
+            if item_id:
+                await conn.execute(
+                    "UPDATE share_items SET name=?, slots=?, price=?, description=? WHERE id=? AND guild_id=?",
+                    (body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), item_id, guild_id),
+                )
+            else:
+                await conn.execute(
+                    "INSERT INTO share_items (guild_id, name, slots, price, description, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (guild_id, body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), int(time.time())),
+                )
             await conn.commit()
         finally:
             await conn.close()

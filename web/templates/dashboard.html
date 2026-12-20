@@ -284,8 +284,9 @@
         <div id="am-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 mt-1.5 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
       </div>
       <div>
-        <label class="text-xs text-zinc-400">ลิงก์รูปภาพ / GIF / วิดีโอ (MP4, Tenor, Discord CDN - ไม่ใส่ก็ได้)</label>
-        <input id="am-media" type="text" placeholder="https://... (.png / .gif / .mp4)" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        <label class="text-xs text-zinc-400">อัปโหลดไฟล์ (MP4 · MKV · MOV · AVI · WEBM · GIF · รูปภาพ) หรือใส่ลิงก์ด้านล่าง</label>
+        <input id="am-file" type="file" accept=".mp4,.mkv,.mov,.avi,.webm,.gif,.png,.jpg,.jpeg,.webp" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+        <input id="am-media" type="text" placeholder="หรือวางลิงก์รูป/GIF/วิดีโอ (ถ้าไม่อัปโหลดไฟล์)" class="w-full mt-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
       </div>
       <div>
         <label class="text-xs text-zinc-400">ส่งซ้ำทุกๆ (นาที)</label>
@@ -335,14 +336,22 @@
         <textarea id="sh-desc" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร
   ﹒ครบคนระบบเปิด Ticket ห้องเดียวกันให้ทันที</textarea>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div>
           <label class="text-[11px] text-zinc-400">สี Embed</label>
           <input id="sh-color" type="color" value="#18181b" class="w-full h-9 rounded-xl bg-zinc-900 border border-zinc-800 cursor-pointer">
         </div>
         <div>
+          <label class="text-[11px] text-zinc-400">อิโมจิปุ่ม 1 (รวม Nitro)</label>
+          <input id="sh-btn-join-emoji" type="text" value="🤝" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
           <label class="text-[11px] text-zinc-400">ข้อความปุ่ม 1</label>
           <input id="sh-btn-join" type="text" value="หาหาร / เข้าร่วม" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">อิโมจิปุ่ม 2 (รวม Nitro)</label>
+          <input id="sh-btn-wait-emoji" type="text" value="📋" class="w-full px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         </div>
         <div>
           <label class="text-[11px] text-zinc-400">ข้อความปุ่ม 2</label>
@@ -370,12 +379,13 @@
 
     <div class="lg:col-span-6 arshi-card p-5 space-y-4">
       <h3 class="text-base font-bold text-white">รายการหาร (กดเลือกตอนเปิดห้อง)</h3>
+      <input type="hidden" id="sh-item-id">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
         <input id="sh-item-name" type="text" placeholder="ชื่อรายการ (เช่น ASPAS PRIME)" class="sm:col-span-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         <input id="sh-item-slots" type="number" min="2" value="2" placeholder="จำนวนคน" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         <input id="sh-item-price" type="text" placeholder="ราคา/คน (เช่น 249)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
       </div>
-      <button onclick="addShareItem()" class="arshi-btn-primary w-full py-2 text-xs">+ เพิ่มรายการหาร</button>
+      <button onclick="addShareItem()" class="arshi-btn-primary w-full py-2 text-xs">บันทึก / เพิ่มรายการหาร</button>
       <div id="sh-items-list" class="space-y-2"></div>
     </div>
   </section>
@@ -436,6 +446,13 @@
       </div>
       <button onclick="saveSettings()" class="arshi-btn-primary w-full py-2.5 text-sm" data-i18n="set_save_btn">Save Settings</button>
       <button onclick="syncBotLogo()" type="button" class="arshi-btn-secondary w-full py-2 text-xs" data-i18n="set_sync_logo">Sync Discord Bot Avatar to 2002 Logo</button>
+      <div class="flex gap-2 border-t border-zinc-800 pt-3">
+        <button onclick="exportBackup()" type="button" class="arshi-btn-secondary flex-1 py-2 text-xs">⬇ ดาวน์โหลดสำรองข้อมูล (Backup JSON)</button>
+        <label class="arshi-btn-secondary flex-1 py-2 text-xs text-center cursor-pointer">
+          ⬆ กู้คืนข้อมูล (Restore JSON)
+          <input type="file" accept=".json" class="hidden" onchange="importBackup(this)">
+        </label>
+      </div>
     </div>
 
     <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-3">
@@ -818,6 +835,18 @@ async function saveAutoMessage(testNow = false) {
   const ch = document.getElementById("am-channel").value;
   const msg = document.getElementById("am-message").value.trim();
   if (!ch || !msg) return showToast("กรุณาเลือกห้องและใส่ข้อความ", false);
+
+  let mediaRef = document.getElementById("am-media").value.trim();
+  const fileEl = document.getElementById("am-file");
+  if (fileEl && fileEl.files && fileEl.files[0]) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดไฟล์ไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+
   const res = await fetch(`/api/guilds/${GID}/auto-messages`, {
     method: "POST",
     headers: {"Content-Type": "application/json"},
@@ -825,7 +854,7 @@ async function saveAutoMessage(testNow = false) {
       channel_id: ch,
       title: document.getElementById("am-title").value,
       message: msg,
-      media_url: document.getElementById("am-media").value,
+      media_url: mediaRef,
       interval_minutes: Number(document.getElementById("am-interval").value) || 20,
     })
   });
@@ -833,6 +862,7 @@ async function saveAutoMessage(testNow = false) {
   document.getElementById("am-title").value = "";
   document.getElementById("am-message").value = "";
   document.getElementById("am-media").value = "";
+  if (fileEl) fileEl.value = "";
   if (testNow && saved.id) {
     await sendAutoMessageNow(saved.id);
   } else {
@@ -852,7 +882,9 @@ async function loadShare() {
   if (s.panel_desc) document.getElementById("sh-desc").value = s.panel_desc;
   if (s.panel_color) document.getElementById("sh-color").value = s.panel_color;
   if (s.btn_join_text) document.getElementById("sh-btn-join").value = s.btn_join_text;
+  if (s.btn_join_emoji) document.getElementById("sh-btn-join-emoji").value = s.btn_join_emoji;
   if (s.btn_waiting_text) document.getElementById("sh-btn-wait").value = s.btn_waiting_text;
+  if (s.btn_waiting_emoji) document.getElementById("sh-btn-wait-emoji").value = s.btn_waiting_emoji;
   if (s.ticket_naming) document.getElementById("sh-ticket-naming").value = s.ticket_naming;
   if (s.welcome_message) document.getElementById("sh-welcome").value = s.welcome_message;
   document.getElementById("sh-banner").value = s.banner_url || "";
@@ -867,9 +899,19 @@ async function loadShare() {
   document.getElementById("sh-items-list").innerHTML = d.items.length ? d.items.map(it => `
     <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
       <div><strong class="text-white">${it.name}</strong> <span class="text-zinc-400 ml-2">หาร ${it.slots} คน · ฿${it.price}/คน</span></div>
-      <button onclick="delShareItem(${it.id})" class="text-rose-400">ลบ</button>
+      <div class="flex gap-2">
+        <button onclick='editShareItem(${JSON.stringify(it)})' class="text-zinc-200 hover:text-white">แก้ไข</button>
+        <button onclick="delShareItem(${it.id})" class="text-rose-400">ลบ</button>
+      </div>
     </div>
   `).join("") : '<div class="text-xs text-zinc-500">ยังไม่มีรายการหาร</div>';
+}
+
+function editShareItem(it) {
+  document.getElementById("sh-item-id").value = it.id;
+  document.getElementById("sh-item-name").value = it.name;
+  document.getElementById("sh-item-slots").value = it.slots;
+  document.getElementById("sh-item-price").value = it.price;
 }
 
 async function saveShareSettings() {
@@ -888,7 +930,9 @@ async function saveShareSettings() {
       panel_desc: document.getElementById("sh-desc").value,
       panel_color: document.getElementById("sh-color").value,
       btn_join_text: document.getElementById("sh-btn-join").value,
+      btn_join_emoji: document.getElementById("sh-btn-join-emoji").value,
       btn_waiting_text: document.getElementById("sh-btn-wait").value,
+      btn_waiting_emoji: document.getElementById("sh-btn-wait-emoji").value,
       ticket_naming: document.getElementById("sh-ticket-naming").value,
       welcome_message: document.getElementById("sh-welcome").value,
       banner_url: document.getElementById("sh-banner").value,
@@ -906,13 +950,42 @@ async function addShareItem() {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
+      id: document.getElementById("sh-item-id").value || null,
       name,
       slots: Number(document.getElementById("sh-item-slots").value) || 2,
       price: document.getElementById("sh-item-price").value.trim() || "0",
     })
   });
+  document.getElementById("sh-item-id").value = "";
   document.getElementById("sh-item-name").value = "";
   loadShare();
+}
+
+async function exportBackup() {
+  const res = await fetch(`/api/guilds/${GID}/backup`);
+  const data = await res.json();
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `2002store-backup-${GID}.json`;
+  a.click();
+}
+
+async function importBackup(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const text = await f.text();
+  const res = await fetch(`/api/guilds/${GID}/restore`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: text
+  });
+  if (res.ok) {
+    showToast("กู้คืนข้อมูลทั้งหมดเรียบร้อยแล้ว!");
+    initDashboard();
+  } else {
+    showToast("ไฟล์สำรองไม่ถูกต้อง", false);
+  }
 }
 
 async function delShareItem(id) {
