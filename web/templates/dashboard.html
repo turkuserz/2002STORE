@@ -56,6 +56,7 @@
     <button onclick="switchTab('panels')" data-tab="panels" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_panels">Ticket Panels</button>
     <button onclick="switchTab('replies')" data-tab="replies" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_replies">Tags &amp; Auto-Reply</button>
     <button onclick="switchTab('automsg')" data-tab="automsg" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_automsg">Auto-Broadcast (20m)</button>
+    <button onclick="switchTab('dm')" data-tab="dm" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_dm">ส่งข้อความส่วนตัว (DM)</button>
     <button onclick="switchTab('share')" data-tab="share" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_share">ระบบหาหาร (Share)</button>
     <button onclick="switchTab('blacklist')" data-tab="blacklist" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_blacklist">Blacklist</button>
     <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_settings">Settings &amp; FiveM</button>
@@ -292,13 +293,46 @@
         <label class="text-xs text-zinc-400">ส่งซ้ำทุกๆ (นาที)</label>
         <input id="am-interval" type="number" min="1" value="20" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button onclick="saveAutoMessage(false)" class="arshi-btn-secondary flex-1 py-2.5 text-sm">เพิ่มข้อความออโต้</button>
         <button onclick="saveAutoMessage(true)" class="arshi-btn-primary flex-1 py-2.5 text-sm">บันทึก &amp; เทสส่งทันที</button>
+        <button onclick="sendChannelOnce()" class="arshi-btn-secondary w-full py-2 text-xs">ส่งเข้าห้องนี้ครั้งเดียวทันที (ไม่ต้องตั้งเวลา)</button>
       </div>
     </div>
 
     <div class="lg:col-span-7 space-y-3" id="am-list"></div>
+  </section>
+
+  <!-- TAB: DIRECT MESSAGE (DM BY ROLE) -->
+  <section id="tab-dm" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-7 arshi-card p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">ส่งข้อความส่วนตัว (DM) หาคนใน Discord ตามยศ</h3>
+      <div>
+        <label class="text-xs text-zinc-400">เลือกยศที่ต้องการส่ง DM (เลือกได้หลายยศ)</label>
+        <div id="dm-roles" class="flex flex-wrap gap-1.5 mt-1.5 max-h-36 overflow-y-auto"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">หัวข้อ (Embed Title - ไม่ใส่ก็ได้)</label>
+        <input id="dm-title" type="text" placeholder="เช่น ประกาศพิเศษจาก 2002store" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ข้อความที่จะส่งเข้า DM (ใส่ได้ทุกอิโมจิ รวม Nitro)</label>
+        <textarea id="dm-message" rows="4" placeholder="พิมพ์ข้อความ หรือเว้นว่างเพื่อส่งเฉพาะรูปภาพ..." class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></textarea>
+        <div id="dm-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 mt-1.5 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">แนบรูปภาพ / GIF / วิดีโอ หรือวางลิงก์รูป</label>
+        <input id="dm-file" type="file" accept=".mp4,.mkv,.mov,.avi,.webm,.gif,.png,.jpg,.jpeg,.webp" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+        <input id="dm-media" type="text" placeholder="หรือวางลิงก์รูปภาพ / GIF (https://...)" class="w-full mt-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+      </div>
+      <button id="dm-send-btn" onclick="sendDmBroadcast()" class="arshi-btn-primary w-full py-2.5 text-sm">ส่งข้อความส่วนตัว (DM) ทันที</button>
+    </div>
+    <div class="lg:col-span-5 space-y-4">
+      <div class="arshi-card p-5 space-y-2">
+        <h3 class="text-sm font-bold text-white">สถานะการส่ง DM</h3>
+        <div id="dm-status" class="text-xs text-zinc-400 leading-relaxed">เลือกยศ พิมพ์ข้อความหรือแนบรูป แล้วกดส่งได้เลยครับ (คนที่ปิดรับ DM จากบอทจะถูกข้ามให้อัตโนมัติ)</div>
+      </div>
+    </div>
   </section>
 
   <!-- TAB: SHARE / ระบบหาหาร -->
@@ -833,12 +867,16 @@ async function loadAutoMessages() {
 
 async function saveAutoMessage(testNow = false) {
   const ch = document.getElementById("am-channel").value;
+  const title = document.getElementById("am-title").value.trim();
   const msg = document.getElementById("am-message").value.trim();
-  if (!ch || !msg) return showToast("กรุณาเลือกห้องและใส่ข้อความ", false);
-
   let mediaRef = document.getElementById("am-media").value.trim();
   const fileEl = document.getElementById("am-file");
-  if (fileEl && fileEl.files && fileEl.files[0]) {
+  const hasFile = !!(fileEl && fileEl.files && fileEl.files[0]);
+  if (!ch || (!msg && !title && !mediaRef && !hasFile)) {
+    return showToast("กรุณาเลือกห้อง และใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง", false);
+  }
+
+  if (hasFile) {
     const fd = new FormData();
     fd.append("file", fileEl.files[0]);
     const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
@@ -852,13 +890,14 @@ async function saveAutoMessage(testNow = false) {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
       channel_id: ch,
-      title: document.getElementById("am-title").value,
+      title: title,
       message: msg,
       media_url: mediaRef,
       interval_minutes: Number(document.getElementById("am-interval").value) || 20,
     })
   });
   const saved = await res.json();
+  if (!res.ok) return showToast(saved.detail || "บันทึกไม่สำเร็จ", false);
   document.getElementById("am-title").value = "";
   document.getElementById("am-message").value = "";
   document.getElementById("am-media").value = "";
@@ -869,6 +908,81 @@ async function saveAutoMessage(testNow = false) {
     showToast("เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
   }
   loadAutoMessages();
+}
+
+async function sendChannelOnce() {
+  const ch = document.getElementById("am-channel").value;
+  const title = document.getElementById("am-title").value.trim();
+  const msg = document.getElementById("am-message").value.trim();
+  let mediaRef = document.getElementById("am-media").value.trim();
+  const fileEl = document.getElementById("am-file");
+  const hasFile = !!(fileEl && fileEl.files && fileEl.files[0]);
+  if (!ch || (!msg && !title && !mediaRef && !hasFile)) {
+    return showToast("กรุณาเลือกห้อง และใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง", false);
+  }
+  if (hasFile) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดไฟล์ไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+  const res = await fetch(`/api/guilds/${GID}/send-channel`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({channel_id: ch, title, message: msg, media_url: mediaRef})
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "ส่งข้อความไม่สำเร็จ", false);
+  document.getElementById("am-title").value = "";
+  document.getElementById("am-message").value = "";
+  document.getElementById("am-media").value = "";
+  if (fileEl) fileEl.value = "";
+  showToast("ส่งข้อความ/รูปเข้าห้อง Discord เรียบร้อยแล้ว!");
+}
+
+async function sendDmBroadcast() {
+  const roleIds = Array.from(document.querySelectorAll(".dm-role-cb:checked")).map(cb => cb.value);
+  if (!roleIds.length) return showToast("กรุณาเลือกยศอย่างน้อย 1 ยศ (หรือเลือก @everyone)", false);
+  const title = document.getElementById("dm-title").value.trim();
+  const msg = document.getElementById("dm-message").value.trim();
+  let mediaRef = document.getElementById("dm-media").value.trim();
+  const fileEl = document.getElementById("dm-file");
+  const hasFile = !!(fileEl && fileEl.files && fileEl.files[0]);
+  if (!msg && !title && !mediaRef && !hasFile) {
+    return showToast("กรุณาใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง", false);
+  }
+  const btn = document.getElementById("dm-send-btn");
+  const statusEl = document.getElementById("dm-status");
+  btn.disabled = true;
+  btn.textContent = "กำลังส่ง DM...";
+  statusEl.textContent = "กำลังดึงรายชื่อสมาชิกและทยอยส่ง DM...";
+  try {
+    if (hasFile) {
+      const fd = new FormData();
+      fd.append("file", fileEl.files[0]);
+      const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+      const upData = await upRes.json();
+      if (!upRes.ok) return showToast(upData.detail || "อัปโหลดไฟล์ไม่สำเร็จ", false);
+      mediaRef = upData.media_ref;
+    }
+    const res = await fetch(`/api/guilds/${GID}/dm-broadcast`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({role_ids: roleIds, title, message: msg, media_url: mediaRef})
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      statusEl.textContent = d.detail || "ส่ง DM ไม่สำเร็จ";
+      return showToast(d.detail || "ส่ง DM ไม่สำเร็จ", false);
+    }
+    statusEl.innerHTML = `<span class="text-emerald-400 font-semibold">ส่ง DM เสร็จสิ้น!</span><br>เป้าหมายทั้งหมด: <b>${d.total}</b> คน<br>ส่งสำเร็จ: <b class="text-emerald-400">${d.sent}</b> คน<br>ส่งไม่สำเร็จ (ปิดรับ DM): <b class="text-rose-400">${d.failed}</b> คน`;
+    showToast(`ส่ง DM สำเร็จ ${d.sent}/${d.total} คน`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "ส่งข้อความส่วนตัว (DM) ทันที";
+  }
 }
 
 async function loadShare() {
@@ -1151,6 +1265,23 @@ async function initDashboard() {
       <input type="checkbox" class="sh-admin-cb accent-[#E5E5E5]" value="${r.id}"><span>@${r.name}</span>
     </label>
   `).join("");
+  document.getElementById("dm-roles").innerHTML = `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-emerald-300 cursor-pointer">
+      <input type="checkbox" class="dm-role-cb accent-[#E5E5E5]" value="everyone"><span>@everyone (ทุกคน)</span>
+    </label>` + discordRoles.map(r => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="dm-role-cb accent-[#E5E5E5]" value="${r.id}"><span>@${r.name}</span>
+    </label>
+  `).join("");
+  const dmEp = document.getElementById("dm-emoji-picker");
+  if (dmEp && discordEmojis.length) {
+    dmEp.classList.remove("hidden");
+    dmEp.innerHTML = discordEmojis.map(em => `
+      <button type="button" onclick="document.getElementById('dm-message').value += ' ${em.markup}'" title="${em.name}" class="p-1 rounded hover:bg-[#1E1E1E]">
+        <img src="${em.url}" alt="${em.name}" class="w-5 h-5 object-contain">
+      </button>
+    `).join("");
+  }
 
   await Promise.all([loadOverview(), loadTickets(), loadCategories(), loadPanels(), loadTagsAndAR(), loadAutoMessages(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
 }

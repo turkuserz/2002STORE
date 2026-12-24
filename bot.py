@@ -785,34 +785,73 @@ class Store2002Bot(commands.Bot):
     async def _wait_ready(self) -> None:
         await self.wait_until_ready()
 
-    async def send_auto_message_row(self, row: dict[str, Any]) -> bool:
-        ch_id = str(row.get("channel_id") or "")
+    def _build_media_payload(self, title: str, message: str, media_url: str, footer_text: str) -> tuple[str | None, discord.Embed | None, discord.File | None]:
+        media = (media_url or "").strip()
+        msg_text = (message or "").strip()
+        title_text = (title or "").strip()
+        local_file: discord.File | None = None
+        is_image_file = False
+
+        if media.startswith("local:"):
+            fpath = config.UPLOAD_DIR / media.replace("local:", "", 1)
+            if fpath.exists() and fpath.is_file():
+                local_file = discord.File(str(fpath), filename=fpath.name)
+                is_image_file = fpath.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+        clean_media = media.lower().split("?")[0]
+        is_video = any(clean_media.endswith(ext) for ext in (".mp4", ".mkv", ".mov", ".avi", ".webm"))
+
+        if title_text:
+            embed = discord.Embed(title=title_text, description=(msg_text or None), color=0xE5E5E5)
+            if local_file and is_image_file:
+                embed.set_image(url=f"attachment://{local_file.filename}")
+            elif media and not local_file and not is_video and not media.startswith("local:"):
+                embed.set_image(url=media)
+            embed.set_footer(text=footer_text)
+            content_out = media if (is_video and not local_file and not media.startswith("local:")) else None
+            return content_out, embed, local_file
+
+        if media and not local_file and not is_video and not media.startswith("local:"):
+            embed = discord.Embed(description=(msg_text or None), color=0xE5E5E5)
+            embed.set_image(url=media)
+            return None, embed, None
+
+        content_parts = [p for p in (msg_text, media if (is_video and not local_file and not media.startswith("local:")) else "") if p]
+        content_out = "\n".join(content_parts) if content_parts else None
+        return content_out, None, local_file
+
+    async def send_channel_message(self, channel_id: str, title: str, message: str, media_url: str = "", footer_text: str = "2002store") -> bool:
+        ch_id = str(channel_id or "").strip()
         if not ch_id.isdigit():
             return False
         ch = self.get_channel(int(ch_id))
-        if not isinstance(ch, discord.TextChannel):
+        if ch is None:
+            try:
+                ch = await self.fetch_channel(int(ch_id))
+            except Exception:
+                return False
+        if not hasattr(ch, "send"):
             return False
-        media = (row.get("media_url") or "").strip()
-        local_file = None
-        if media.startswith("local:"):
-            fpath = config.UPLOAD_DIR / media.replace("local:", "", 1)
-            if fpath.exists():
-                local_file = discord.File(str(fpath), filename=fpath.name)
+        content_out, embed, local_file = self._build_media_payload(title, message, media_url, footer_text)
+        if not content_out and not embed and not local_file:
+            return False
+        await ch.send(
+            content=content_out,
+            embed=embed if embed else discord.utils.MISSING,
+            file=local_file if local_file else discord.utils.MISSING,
+        )
+        return True
 
-        is_video = any(media.lower().split("?")[0].endswith(ext) for ext in (".mp4", ".mkv", ".mov", ".avi", ".webm"))
-        if row.get("title"):
-            embed = discord.Embed(title=row["title"], description=row["message"], color=0xE5E5E5)
-            if media and not local_file and not is_video:
-                embed.set_image(url=media)
-            embed.set_footer(text="2002store Auto-Broadcast")
-            await ch.send(
-                content=(media if (is_video and not local_file) else None),
-                embed=embed,
-                file=local_file if local_file else discord.utils.MISSING,
-            )
-        else:
-            content_out = f"{row['message']}\n{media}".strip() if (media and not local_file) else row["message"]
-            await ch.send(content_out, file=local_file if local_file else discord.utils.MISSING)
+    async def send_auto_message_row(self, row: dict[str, Any]) -> bool:
+        ok = await self.send_channel_message(
+            str(row.get("channel_id") or ""),
+            str(row.get("title") or ""),
+            str(row.get("message") or ""),
+            str(row.get("media_url") or ""),
+            "2002store Auto-Broadcast",
+        )
+        if not ok:
+            return False
         conn = await db.get_db()
         try:
             await conn.execute("UPDATE auto_messages SET last_sent_at = ? WHERE id = ?", (int(time.time()), row["id"]))
@@ -820,6 +859,51 @@ class Store2002Bot(commands.Bot):
         finally:
             await conn.close()
         return True
+
+    async def send_dm_by_roles(self, guild_id: str, role_ids: list[str], title: str, message: str, media_url: str = "") -> dict[str, int]:
+        if not str(guild_id).isdigit():
+            return {"total": 0, "sent": 0, "failed": 0}
+        guild = self.get_guild(int(guild_id))
+        if guild is None:
+            guild = await self.fetch_guild(int(guild_id))
+        members: list[discord.Member] = []
+        if self.intents.members:
+            try:
+                async for m in guild.fetch_members(limit=None):
+                    members.append(m)
+            except Exception:
+                members = list(guild.members)
+        else:
+            members = list(guild.members)
+
+        wanted = {str(r).strip() for r in (role_ids or []) if str(r).strip()}
+        send_all = (not wanted) or ("everyone" in wanted) or (str(guild.id) in wanted)
+        targets: list[discord.Member] = []
+        seen: set[int] = set()
+        for m in members:
+            if m.bot or m.id in seen:
+                continue
+            if send_all or any(str(r.id) in wanted for r in m.roles):
+                seen.add(m.id)
+                targets.append(m)
+
+        sent = 0
+        failed = 0
+        for m in targets:
+            content_out, embed, local_file = self._build_media_payload(title, message, media_url, f"2002store DM · {guild.name}")
+            if not content_out and not embed and not local_file:
+                break
+            try:
+                await m.send(
+                    content=content_out,
+                    embed=embed if embed else discord.utils.MISSING,
+                    file=local_file if local_file else discord.utils.MISSING,
+                )
+                sent += 1
+            except Exception:
+                failed += 1
+            await asyncio.sleep(0.35)
+        return {"total": len(targets), "sent": sent, "failed": failed}
 
     @tasks.loop(minutes=1)
     async def auto_message_loop(self) -> None:

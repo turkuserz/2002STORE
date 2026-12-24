@@ -893,6 +893,12 @@ def create_app() -> FastAPI:
     async def api_save_auto_message(request: Request, guild_id: str) -> JSONResponse:
         sess = await _require_guild_access(request, guild_id)
         body = await request.json()
+        ch_id = str(body.get("channel_id") or "").strip()
+        title = str(body.get("title") or "").strip()
+        msg = str(body.get("message") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not ch_id or (not msg and not title and not media_url):
+            raise HTTPException(status_code=400, detail="กรุณาเลือกห้องและใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
         now = int(time.time())
         interval_min = max(1, int(body.get("interval_minutes") or 20))
         conn = await db.get_db()
@@ -900,13 +906,13 @@ def create_app() -> FastAPI:
             cur = await conn.execute(
                 """INSERT INTO auto_messages (guild_id, channel_id, title, message, media_url, interval_minutes, enabled, last_sent_at, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)""",
-                (guild_id, str(body["channel_id"]).strip(), body.get("title", "").strip(), body["message"], body.get("media_url", "").strip(), interval_min, now),
+                (guild_id, ch_id, title, msg, media_url, interval_min, now),
             )
             msg_id = cur.lastrowid
             await conn.commit()
         finally:
             await conn.close()
-        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "add_auto_message", f"#{body['channel_id']} every {interval_min}m")
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "add_auto_message", f"#{ch_id} every {interval_min}m")
         return JSONResponse({"ok": True, "id": msg_id})
 
     @app.post("/api/guilds/{guild_id}/auto-messages/{msg_id}/send")
@@ -922,10 +928,59 @@ def create_app() -> FastAPI:
             await conn.close()
         if not row:
             raise HTTPException(status_code=404, detail="Auto message not found")
-        ok = await bot_instance.send_auto_message_row(dict(row))
+        try:
+            ok = await bot_instance.send_auto_message_row(dict(row))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"ส่งไม่สำเร็จ: {exc}")
         if not ok:
-            raise HTTPException(status_code=400, detail="Could not send to that channel")
+            raise HTTPException(status_code=400, detail="Could not send to that channel (check channel/permissions)")
         return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/send-channel")
+    async def api_send_channel_once(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        body = await request.json()
+        ch_id = str(body.get("channel_id") or "").strip()
+        title = str(body.get("title") or "").strip()
+        msg = str(body.get("message") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not ch_id or (not msg and not title and not media_url):
+            raise HTTPException(status_code=400, detail="กรุณาเลือกห้องและใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
+        try:
+            ok = await bot_instance.send_channel_message(ch_id, title, msg, media_url, "2002store")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"ส่งไม่สำเร็จ: {exc}")
+        if not ok:
+            raise HTTPException(status_code=400, detail="ส่งเข้าห้องไม่สำเร็จ (ตรวจสอบสิทธิ์บอทในห้องนั้น)")
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "send_channel_once", f"#{ch_id}")
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/dm-broadcast")
+    async def api_dm_broadcast(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        body = await request.json()
+        role_ids = [str(r) for r in (body.get("role_ids") or [])]
+        title = str(body.get("title") or "").strip()
+        msg = str(body.get("message") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not msg and not title and not media_url:
+            raise HTTPException(status_code=400, detail="กรุณาใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
+        try:
+            result = await bot_instance.send_dm_by_roles(guild_id, role_ids, title, msg, media_url)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"ส่ง DM ไม่สำเร็จ: {exc}")
+        await db.add_audit_log(
+            guild_id,
+            sess["user"]["id"],
+            sess["user"]["username"],
+            "dm_broadcast",
+            f"roles={len(role_ids)} sent={result['sent']}/{result['total']}",
+        )
+        return JSONResponse({"ok": True, **result})
 
     @app.post("/api/guilds/{guild_id}/auto-messages/upload")
     async def api_upload_auto_media(request: Request, guild_id: str, file: UploadFile = File(...)) -> JSONResponse:
