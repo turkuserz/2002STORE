@@ -312,13 +312,28 @@
         <input id="am-interval" type="number" min="1" value="20" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
       </div>
       <div class="flex flex-wrap gap-2">
-        <button onclick="saveAutoMessage(false)" class="arshi-btn-secondary flex-1 py-2.5 text-sm">เพิ่มข้อความออโต้</button>
+        <button onclick="saveAutoMessage(false)" class="arshi-btn-secondary flex-1 py-2.5 text-sm">เพิ่ม / บันทึกออโต้</button>
         <button onclick="saveAutoMessage(true)" class="arshi-btn-primary flex-1 py-2.5 text-sm">บันทึก &amp; เทสส่งทันที</button>
-        <button onclick="sendChannelOnce()" class="arshi-btn-secondary w-full py-2 text-xs">ส่งเข้าห้องนี้ครั้งเดียวทันที (ไม่ต้องตั้งเวลา)</button>
+        <button onclick="sendChannelOnce()" class="arshi-btn-secondary flex-1 py-2 text-xs">ส่งครั้งเดียวทันที</button>
+        <button onclick="editSentMessage()" class="arshi-btn-primary flex-1 py-2 text-xs">แก้ไขข้อความที่ส่งไปแล้ว</button>
+      </div>
+      <div class="pt-2 border-t border-[#252525] space-y-1.5">
+        <input id="am-sent-id" type="hidden">
+        <label class="text-xs text-zinc-400">ลิงก์ข้อความ Discord ที่ต้องการแก้ไข (หรือกดปุ่ม "แก้ไขที่ส่งแล้ว" จากรายการด้านขวา)</label>
+        <input id="am-edit-link" type="text" placeholder="https://discord.com/channels/เซิร์ฟเวอร์/ห้อง/ไอดีข้อความ" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
       </div>
     </div>
 
-    <div class="lg:col-span-7 space-y-3" id="am-list"></div>
+    <div class="lg:col-span-7 space-y-4">
+      <div id="am-list" class="space-y-3"></div>
+      <div class="arshi-card p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-white">ข้อความที่ส่งเข้าห้องไปแล้ว (กดแก้ไขบน Discord ได้ทันที)</h4>
+          <button type="button" onclick="loadSentMessages()" class="text-xs text-zinc-400 hover:text-white">รีเฟรช</button>
+        </div>
+        <div id="sent-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+      </div>
+    </div>
   </section>
 
   <!-- TAB: DIRECT MESSAGE (DM BY ROLE) -->
@@ -1009,9 +1024,77 @@ async function saveAutoMessage(testNow = false) {
   if (testNow && saved.id) {
     await sendAutoMessageNow(saved.id);
   } else {
-    showToast(amId ? "แก้ไขข้อความออโต้เรียบร้อยแล้ว!" : "เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
+    showToast(saved.edited_discord ? "บันทึกและอัปเดตข้อความที่ส่งไปแล้วบน Discord เรียบร้อย!" : (amId ? "แก้ไขข้อความออโต้เรียบร้อยแล้ว!" : "เพิ่มข้อความออโต้เรียบร้อยแล้ว!"));
   }
   loadAutoMessages();
+}
+
+let cachedSentMsgs = [];
+function renderSentMessagesData(items) {
+  cachedSentMsgs = items || [];
+  const el = document.getElementById("sent-list");
+  if (!el) return;
+  el.innerHTML = cachedSentMsgs.length ? cachedSentMsgs.map(s => `
+    <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
+      <div class="min-w-0">
+        <div class="font-semibold text-white truncate">${s.title || "(ไม่มีหัวข้อ)"} <span class="text-zinc-400 font-normal">· ห้อง #${s.channel_id} · ID ${s.message_id}</span></div>
+        <div class="text-zinc-400 truncate mt-0.5">${s.message || "(รูปภาพ/ไฟล์)"}</div>
+      </div>
+      <button onclick="loadSentIntoForm(${s.id})" class="arshi-btn-secondary px-2.5 py-1 text-xs shrink-0">แก้ไขที่ส่งแล้ว</button>
+    </div>
+  `).join("") : '<div class="text-xs text-zinc-500 py-2 text-center">ยังไม่มีประวัติข้อความที่ส่งครั้งเดียว</div>';
+}
+
+async function loadSentMessages() {
+  const res = await fetch(`/api/guilds/${GID}/sent-messages`);
+  if (!res.ok) return;
+  const d = await res.json();
+  renderSentMessagesData(d.items);
+}
+
+function loadSentIntoForm(id) {
+  const s = cachedSentMsgs.find(x => x.id === id);
+  if (!s) return;
+  document.getElementById("am-sent-id").value = s.id;
+  if (s.channel_id) document.getElementById("am-channel").value = s.channel_id;
+  document.getElementById("am-title").value = s.title || "";
+  document.getElementById("am-message").value = s.message || "";
+  document.getElementById("am-media").value = s.media_url || "";
+  document.getElementById("am-edit-link").value = `https://discord.com/channels/${GID}/${s.channel_id}/${s.message_id}`;
+  showToast("โหลดข้อความที่ส่งแล้วเข้าฟอร์ม — แก้ไขแล้วกด 'แก้ไขข้อความที่ส่งไปแล้ว' ได้เลย!");
+}
+
+async function editSentMessage() {
+  const sentId = document.getElementById("am-sent-id").value || null;
+  const link = document.getElementById("am-edit-link").value.trim();
+  const ch = document.getElementById("am-channel").value;
+  const title = document.getElementById("am-title").value.trim();
+  const msg = document.getElementById("am-message").value.trim();
+  let mediaRef = document.getElementById("am-media").value.trim();
+  const fileEl = document.getElementById("am-file");
+  const hasFile = !!(fileEl && fileEl.files && fileEl.files[0]);
+  if (!link) return showToast("กรุณาเลือกจากรายการด้านขวา หรือวางลิงก์ข้อความ Discord ก่อนครับ", false);
+  if (!msg && !title && !mediaRef && !hasFile) {
+    return showToast("กรุณาใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง", false);
+  }
+  if (hasFile) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดไฟล์ไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+  const res = await fetch(`/api/guilds/${GID}/sent-messages/edit`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({id: sentId, message_link: link, channel_id: ch, title, message: msg, media_url: mediaRef})
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "แก้ไขข้อความบน Discord ไม่สำเร็จ", false);
+  showToast("อัปเดตข้อความที่ส่งไปแล้วบน Discord เรียบร้อย!");
+  document.getElementById("am-sent-id").value = "";
+  loadSentMessages();
 }
 
 async function sendChannelOnce() {
@@ -1044,6 +1127,7 @@ async function sendChannelOnce() {
   document.getElementById("am-media").value = "";
   if (fileEl) fileEl.value = "";
   showToast("ส่งข้อความ/รูปเข้าห้อง Discord เรียบร้อยแล้ว!");
+  loadSentMessages();
 }
 
 async function sendDmBroadcast() {
@@ -1402,6 +1486,7 @@ async function initDashboard() {
     document.getElementById("kpi-rating").textContent = ov.avg_rating ? `${Number(ov.avg_rating).toFixed(1)} ★` : "—";
     renderTagsAndARData(b.tags, b.auto_replies);
     renderAutoMessagesData(b.auto_messages);
+    renderSentMessagesData(b.sent_messages);
   }
   await Promise.all([loadTickets(), loadCategories(), loadPanels(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
 }

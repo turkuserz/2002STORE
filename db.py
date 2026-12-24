@@ -32,7 +32,7 @@ def _translate_sql_pg(sql: str) -> tuple[str, bool]:
     if m_ins and m_ins.group(1).lower() in {
         "categories", "panels", "tickets", "messages", "tags",
         "auto_replies", "auto_messages", "blacklist", "fivem_logs",
-        "audit_logs", "share_items", "share_rooms",
+        "audit_logs", "share_items", "share_rooms", "sent_messages",
     } and "RETURNING" not in s.upper():
         s = s.rstrip(";") + " RETURNING id"
         wants_id = True
@@ -285,8 +285,19 @@ async def init_db() -> None:
                     ticket_channel_id TEXT DEFAULT '',
                     created_at INTEGER NOT NULL
                 )""",
+                """CREATE TABLE IF NOT EXISTS sent_messages (
+                    id SERIAL PRIMARY KEY,
+                    guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+                    channel_id TEXT NOT NULL,
+                    message_id TEXT NOT NULL,
+                    title TEXT DEFAULT '',
+                    message TEXT DEFAULT '',
+                    media_url TEXT DEFAULT '',
+                    created_at INTEGER NOT NULL
+                )""",
                 """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_replies ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
+                """ALTER TABLE auto_messages ADD COLUMN IF NOT EXISTS last_message_id TEXT DEFAULT ''""",
             ]
             for st in stmts:
                 await conn.execute(st)
@@ -519,12 +530,24 @@ async def init_db() -> None:
                 created_at INTEGER NOT NULL,
                 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS sent_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id TEXT NOT NULL,
+                channel_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                title TEXT DEFAULT '',
+                message TEXT DEFAULT '',
+                media_url TEXT DEFAULT '',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
             """
         )
         for col_sql in (
             "ALTER TABLE categories ADD COLUMN allowed_role_ids_json TEXT DEFAULT '[]'",
             "ALTER TABLE panels ADD COLUMN footer_icon_url TEXT DEFAULT ''",
             "ALTER TABLE auto_messages ADD COLUMN media_url TEXT DEFAULT ''",
+            "ALTER TABLE auto_messages ADD COLUMN last_message_id TEXT DEFAULT ''",
             "ALTER TABLE tags ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE auto_replies ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",

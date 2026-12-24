@@ -422,6 +422,8 @@ def create_app() -> FastAPI:
             g_row = await cur.fetchone()
             cur = await conn.execute("SELECT * FROM audit_logs WHERE guild_id = ? ORDER BY created_at DESC LIMIT 50", (guild_id,))
             audit_logs = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM sent_messages WHERE guild_id = ? ORDER BY created_at DESC LIMIT 30", (guild_id,))
+            sent_messages = [dict(r) for r in await cur.fetchall()]
         finally:
             await conn.close()
         return JSONResponse({
@@ -432,6 +434,7 @@ def create_app() -> FastAPI:
             "tags": tags,
             "auto_replies": auto_replies,
             "auto_messages": auto_messages,
+            "sent_messages": sent_messages,
             "share": {"settings": dict(s_row) if s_row else {}, "items": share_items},
             "blacklist": blacklist,
             "settings": dict(g_row) if g_row else {},
@@ -992,9 +995,16 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="กรุณาเลือกห้องและใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
         now = int(time.time())
         interval_min = max(1, int(body.get("interval_minutes") or 20))
+        last_msg_id = ""
+        old_ch_id = ""
         conn = await db.get_db()
         try:
             if msg_id_in:
+                cur_old = await conn.execute("SELECT channel_id, last_message_id FROM auto_messages WHERE id = ? AND guild_id = ?", (int(msg_id_in), guild_id))
+                old_row = await cur_old.fetchone()
+                if old_row:
+                    old_ch_id = str(old_row["channel_id"] or "")
+                    last_msg_id = str(old_row["last_message_id"] or "")
                 await conn.execute(
                     """UPDATE auto_messages SET channel_id = ?, title = ?, message = ?, media_url = ?, interval_minutes = ?
                        WHERE id = ? AND guild_id = ?""",
@@ -1011,8 +1021,14 @@ def create_app() -> FastAPI:
             await conn.commit()
         finally:
             await conn.close()
+        edited_discord = False
+        if msg_id_in and last_msg_id and old_ch_id == ch_id and bot_instance and bot_instance.is_ready():
+            try:
+                edited_discord = await bot_instance.edit_channel_message(ch_id, last_msg_id, title, msg, media_url, "2002store Auto-Broadcast")
+            except Exception:
+                pass
         await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "edit_auto_message" if msg_id_in else "add_auto_message", f"#{ch_id} every {interval_min}m")
-        return JSONResponse({"ok": True, "id": msg_id})
+        return JSONResponse({"ok": True, "id": msg_id, "edited_discord": edited_discord})
 
     @app.post("/api/guilds/{guild_id}/auto-messages/{msg_id}/send")
     async def api_send_auto_message_now(request: Request, guild_id: str, msg_id: int) -> JSONResponse:
@@ -1048,12 +1064,80 @@ def create_app() -> FastAPI:
         if not ch_id or (not msg and not title and not media_url):
             raise HTTPException(status_code=400, detail="กรุณาเลือกห้องและใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
         try:
-            ok = await bot_instance.send_channel_message(ch_id, title, msg, media_url, "2002store")
+            sent_msg = await bot_instance.send_channel_message(ch_id, title, msg, media_url, "2002store")
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"ส่งไม่สำเร็จ: {exc}")
-        if not ok:
+        if not sent_msg:
             raise HTTPException(status_code=400, detail="ส่งเข้าห้องไม่สำเร็จ (ตรวจสอบสิทธิ์บอทในห้องนั้น)")
-        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "send_channel_once", f"#{ch_id}")
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """INSERT INTO sent_messages (guild_id, channel_id, message_id, title, message, media_url, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (guild_id, str(sent_msg.channel.id), str(sent_msg.id), title, msg, media_url, int(time.time())),
+            )
+            sent_row_id = cur.lastrowid
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "send_channel_once", f"#{ch_id} msg={sent_msg.id}")
+        return JSONResponse({"ok": True, "id": sent_row_id, "message_id": str(sent_msg.id)})
+
+    @app.get("/api/guilds/{guild_id}/sent-messages")
+    async def api_list_sent_messages(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM sent_messages WHERE guild_id = ? ORDER BY created_at DESC LIMIT 30", (guild_id,))
+            rows = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({"items": rows})
+
+    @app.post("/api/guilds/{guild_id}/sent-messages/edit")
+    async def api_edit_sent_message(request: Request, guild_id: str) -> JSONResponse:
+        sess = await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        body = await request.json()
+        sent_id = body.get("id")
+        link = str(body.get("message_link") or "").strip()
+        ch_id = str(body.get("channel_id") or "").strip()
+        msg_id = str(body.get("message_id") or "").strip()
+        if link:
+            parts = [p for p in link.split("/") if p]
+            if len(parts) >= 2 and parts[-1].isdigit() and parts[-2].isdigit():
+                ch_id = parts[-2]
+                msg_id = parts[-1]
+        title = str(body.get("title") or "").strip()
+        msg = str(body.get("message") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not ch_id.isdigit() or not msg_id.isdigit():
+            raise HTTPException(status_code=400, detail="กรุณาระบุห้อง + Message ID หรือวางลิงก์ข้อความ Discord ที่ถูกต้อง")
+        if not msg and not title and not media_url:
+            raise HTTPException(status_code=400, detail="กรุณาใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
+        try:
+            ok = await bot_instance.edit_channel_message(ch_id, msg_id, title, msg, media_url, "2002store")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"แก้ไขข้อความบน Discord ไม่สำเร็จ: {exc}")
+        if not ok:
+            raise HTTPException(status_code=400, detail="ไม่พบข้อความนี้ใน Discord หรือบอทไม่มีสิทธิ์แก้ไข")
+        conn = await db.get_db()
+        try:
+            if sent_id:
+                await conn.execute(
+                    "UPDATE sent_messages SET title = ?, message = ?, media_url = ? WHERE id = ? AND guild_id = ?",
+                    (title, msg, media_url, int(sent_id), guild_id),
+                )
+            else:
+                await conn.execute(
+                    "UPDATE sent_messages SET title = ?, message = ?, media_url = ? WHERE channel_id = ? AND message_id = ? AND guild_id = ?",
+                    (title, msg, media_url, ch_id, msg_id, guild_id),
+                )
+            await conn.commit()
+        finally:
+            await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "edit_sent_message", f"#{ch_id} msg={msg_id}")
         return JSONResponse({"ok": True})
 
     @app.post("/api/guilds/{guild_id}/dm-broadcast")

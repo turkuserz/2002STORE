@@ -532,13 +532,14 @@ class Store2002Bot(commands.Bot):
                     kw = rule["keyword"].strip().lower()
                     matched = (content_lower == kw) if rule["match_type"] == "exact" else (kw in content_lower)
                     if matched:
+                        rule_d = dict(rule)
                         reply_text = _format_vars(
-                            rule["response"] or "",
+                            rule_d.get("response") or "",
                             user=message.author,
                             ticket_num=ticket["ticket_number"] if ticket else 0,
                             server_name=message.guild.name,
                         )
-                        content_out, embed, local_file = self._build_media_payload("", reply_text, rule.get("media_url") or "", "")
+                        content_out, embed, local_file = self._build_media_payload("", reply_text, rule_d.get("media_url") or "", "")
                         if content_out or embed or local_file:
                             await message.reply(
                                 content=content_out,
@@ -827,9 +828,31 @@ class Store2002Bot(commands.Bot):
         content_out = "\n".join(content_parts) if content_parts else None
         return content_out, None, local_file
 
-    async def send_channel_message(self, channel_id: str, title: str, message: str, media_url: str = "", footer_text: str = "2002store") -> bool:
+    async def send_channel_message(self, channel_id: str, title: str, message: str, media_url: str = "", footer_text: str = "2002store") -> discord.Message | None:
         ch_id = str(channel_id or "").strip()
         if not ch_id.isdigit():
+            return None
+        ch = self.get_channel(int(ch_id))
+        if ch is None:
+            try:
+                ch = await self.fetch_channel(int(ch_id))
+            except Exception:
+                return None
+        if not hasattr(ch, "send"):
+            return None
+        content_out, embed, local_file = self._build_media_payload(title, message, media_url, footer_text)
+        if not content_out and not embed and not local_file:
+            return None
+        return await ch.send(
+            content=content_out,
+            embed=embed if embed else discord.utils.MISSING,
+            file=local_file if local_file else discord.utils.MISSING,
+        )
+
+    async def edit_channel_message(self, channel_id: str, message_id: str, title: str, message: str, media_url: str = "", footer_text: str = "2002store") -> bool:
+        ch_id = str(channel_id or "").strip()
+        msg_id = str(message_id or "").strip()
+        if not ch_id.isdigit() or not msg_id.isdigit():
             return False
         ch = self.get_channel(int(ch_id))
         if ch is None:
@@ -837,31 +860,35 @@ class Store2002Bot(commands.Bot):
                 ch = await self.fetch_channel(int(ch_id))
             except Exception:
                 return False
-        if not hasattr(ch, "send"):
+        if not hasattr(ch, "fetch_message"):
             return False
+        target_msg = await ch.fetch_message(int(msg_id))
         content_out, embed, local_file = self._build_media_payload(title, message, media_url, footer_text)
         if not content_out and not embed and not local_file:
             return False
-        await ch.send(
+        await target_msg.edit(
             content=content_out,
-            embed=embed if embed else discord.utils.MISSING,
-            file=local_file if local_file else discord.utils.MISSING,
+            embed=embed,
+            attachments=[local_file] if local_file else [],
         )
         return True
 
     async def send_auto_message_row(self, row: dict[str, Any]) -> bool:
-        ok = await self.send_channel_message(
+        sent_msg = await self.send_channel_message(
             str(row.get("channel_id") or ""),
             str(row.get("title") or ""),
             str(row.get("message") or ""),
             str(row.get("media_url") or ""),
             "2002store Auto-Broadcast",
         )
-        if not ok:
+        if not sent_msg:
             return False
         conn = await db.get_db()
         try:
-            await conn.execute("UPDATE auto_messages SET last_sent_at = ? WHERE id = ?", (int(time.time()), row["id"]))
+            await conn.execute(
+                "UPDATE auto_messages SET last_sent_at = ?, last_message_id = ? WHERE id = ?",
+                (int(time.time()), str(sent_msg.id), row["id"]),
+            )
             await conn.commit()
         finally:
             await conn.close()
@@ -1347,14 +1374,15 @@ class Store2002Bot(commands.Bot):
             if not tag:
                 await interaction.response.send_message(f"❌ Tag `{name}` not found.", ephemeral=True)
                 return
+            tag_d = dict(tag)
             text = _format_vars(
-                tag["content"] or "",
+                tag_d.get("content") or "",
                 user=interaction.user,
                 ticket_num=t["ticket_number"] if t else 0,
                 server_name=interaction.guild.name,
                 claimer_name=t["claimer_name"] if t else "",
             )
-            content_out, embed, local_file = self._build_media_payload("", text, tag.get("media_url") or "", "")
+            content_out, embed, local_file = self._build_media_payload("", text, tag_d.get("media_url") or "", "")
             await interaction.response.send_message(
                 content=content_out,
                 embed=embed if embed else discord.utils.MISSING,
