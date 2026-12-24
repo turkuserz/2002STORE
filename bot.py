@@ -533,12 +533,19 @@ class Store2002Bot(commands.Bot):
                     matched = (content_lower == kw) if rule["match_type"] == "exact" else (kw in content_lower)
                     if matched:
                         reply_text = _format_vars(
-                            rule["response"],
+                            rule["response"] or "",
                             user=message.author,
                             ticket_num=ticket["ticket_number"] if ticket else 0,
                             server_name=message.guild.name,
                         )
-                        await message.reply(reply_text, mention_author=False)
+                        content_out, embed, local_file = self._build_media_payload("", reply_text, rule.get("media_url") or "", "")
+                        if content_out or embed or local_file:
+                            await message.reply(
+                                content=content_out,
+                                embed=embed if embed else discord.utils.MISSING,
+                                file=local_file if local_file else discord.utils.MISSING,
+                                mention_author=False,
+                            )
                         break
         finally:
             await conn.close()
@@ -1331,7 +1338,7 @@ class Store2002Bot(commands.Bot):
                 return
             conn = await db.get_db()
             try:
-                cur = await conn.execute("SELECT content FROM tags WHERE guild_id = ? AND lower(name) = lower(?)", (str(interaction.guild_id), name))
+                cur = await conn.execute("SELECT content, media_url FROM tags WHERE guild_id = ? AND lower(name) = lower(?)", (str(interaction.guild_id), name))
                 tag = await cur.fetchone()
                 cur = await conn.execute("SELECT ticket_number, claimer_name FROM tickets WHERE channel_id = ?", (str(interaction.channel_id),))
                 t = await cur.fetchone()
@@ -1341,13 +1348,18 @@ class Store2002Bot(commands.Bot):
                 await interaction.response.send_message(f"❌ Tag `{name}` not found.", ephemeral=True)
                 return
             text = _format_vars(
-                tag["content"],
+                tag["content"] or "",
                 user=interaction.user,
                 ticket_num=t["ticket_number"] if t else 0,
                 server_name=interaction.guild.name,
                 claimer_name=t["claimer_name"] if t else "",
             )
-            await interaction.response.send_message(text)
+            content_out, embed, local_file = self._build_media_payload("", text, tag.get("media_url") or "", "")
+            await interaction.response.send_message(
+                content=content_out,
+                embed=embed if embed else discord.utils.MISSING,
+                file=local_file if local_file else discord.utils.MISSING,
+            )
 
         @bot.tree.command(name="rename", description="Rename the current ticket channel")
         async def cmd_rename(interaction: discord.Interaction, new_name: str) -> None:

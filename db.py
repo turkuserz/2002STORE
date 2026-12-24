@@ -178,7 +178,8 @@ async def init_db() -> None:
                     id SERIAL PRIMARY KEY,
                     guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
                     name TEXT NOT NULL,
-                    content TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    media_url TEXT DEFAULT '',
                     created_by TEXT DEFAULT '',
                     created_at INTEGER NOT NULL,
                     UNIQUE(guild_id, name)
@@ -188,7 +189,8 @@ async def init_db() -> None:
                     guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
                     keyword TEXT NOT NULL,
                     match_type TEXT DEFAULT 'contains',
-                    response TEXT NOT NULL,
+                    response TEXT NOT NULL DEFAULT '',
+                    media_url TEXT DEFAULT '',
                     enabled INTEGER DEFAULT 1,
                     created_at INTEGER NOT NULL
                 )""",
@@ -283,6 +285,8 @@ async def init_db() -> None:
                     ticket_channel_id TEXT DEFAULT '',
                     created_at INTEGER NOT NULL
                 )""",
+                """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
+                """ALTER TABLE auto_replies ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
             ]
             for st in stmts:
                 await conn.execute(st)
@@ -521,6 +525,8 @@ async def init_db() -> None:
             "ALTER TABLE categories ADD COLUMN allowed_role_ids_json TEXT DEFAULT '[]'",
             "ALTER TABLE panels ADD COLUMN footer_icon_url TEXT DEFAULT ''",
             "ALTER TABLE auto_messages ADD COLUMN media_url TEXT DEFAULT ''",
+            "ALTER TABLE tags ADD COLUMN media_url TEXT DEFAULT ''",
+            "ALTER TABLE auto_replies ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_emoji TEXT DEFAULT '🤝'",

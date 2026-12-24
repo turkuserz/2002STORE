@@ -771,22 +771,23 @@ def create_app() -> FastAPI:
         body = await request.json()
         tag_id = body.get("id")
         name = str(body.get("name") or "").strip()
-        content = str(body.get("content") or "")
-        if not name or not content:
-            raise HTTPException(status_code=400, detail="กรุณากรอกชื่อแท็กและข้อความ")
+        content = str(body.get("content") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not name or (not content and not media_url):
+            raise HTTPException(status_code=400, detail="กรุณากรอกชื่อแท็ก และใส่ข้อความหรือรูปภาพอย่างน้อย 1 อย่าง")
         conn = await db.get_db()
         try:
             if tag_id:
                 await conn.execute(
-                    "UPDATE tags SET name = ?, content = ? WHERE id = ? AND guild_id = ?",
-                    (name, content, int(tag_id), guild_id),
+                    "UPDATE tags SET name = ?, content = ?, media_url = ? WHERE id = ? AND guild_id = ?",
+                    (name, content, media_url, int(tag_id), guild_id),
                 )
             else:
                 await conn.execute(
-                    """INSERT INTO tags (guild_id, name, content, created_by, created_at)
-                       VALUES (?, ?, ?, ?, ?)
-                       ON CONFLICT(guild_id, name) DO UPDATE SET content = excluded.content""",
-                    (guild_id, name, content, sess["user"]["username"], int(time.time())),
+                    """INSERT INTO tags (guild_id, name, content, media_url, created_by, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(guild_id, name) DO UPDATE SET content = excluded.content, media_url = excluded.media_url""",
+                    (guild_id, name, content, media_url, sess["user"]["username"], int(time.time())),
                 )
             await conn.commit()
         finally:
@@ -823,20 +824,21 @@ def create_app() -> FastAPI:
         ar_id = body.get("id")
         kw = str(body.get("keyword") or "").strip()
         mt = str(body.get("match_type") or "contains")
-        resp = str(body.get("response") or "")
-        if not kw or not resp:
-            raise HTTPException(status_code=400, detail="กรุณากรอกคำค้นหาและคำตอบ")
+        resp = str(body.get("response") or "").strip()
+        media_url = str(body.get("media_url") or "").strip()
+        if not kw or (not resp and not media_url):
+            raise HTTPException(status_code=400, detail="กรุณากรอกคำค้นหา และใส่คำตอบหรือรูปภาพอย่างน้อย 1 อย่าง")
         conn = await db.get_db()
         try:
             if ar_id:
                 await conn.execute(
-                    "UPDATE auto_replies SET keyword = ?, match_type = ?, response = ? WHERE id = ? AND guild_id = ?",
-                    (kw, mt, resp, int(ar_id), guild_id),
+                    "UPDATE auto_replies SET keyword = ?, match_type = ?, response = ?, media_url = ? WHERE id = ? AND guild_id = ?",
+                    (kw, mt, resp, media_url, int(ar_id), guild_id),
                 )
             else:
                 await conn.execute(
-                    "INSERT INTO auto_replies (guild_id, keyword, match_type, response, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-                    (guild_id, kw, mt, resp, int(time.time())),
+                    "INSERT INTO auto_replies (guild_id, keyword, match_type, response, media_url, enabled, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
+                    (guild_id, kw, mt, resp, media_url, int(time.time())),
                 )
             await conn.commit()
         finally:
@@ -1114,8 +1116,8 @@ def create_app() -> FastAPI:
         allowed_cols = {
             "categories": {"guild_id", "name", "emoji", "description", "support_role_ids_json", "allowed_role_ids_json", "discord_category_id", "channel_naming", "welcome_message", "questions_json", "created_at"},
             "panels": {"guild_id", "title", "description", "color", "footer", "footer_icon_url", "image_url", "thumbnail_url", "style", "category_ids_json", "channel_id", "message_id", "created_at"},
-            "tags": {"guild_id", "name", "content", "created_by", "created_at"},
-            "auto_replies": {"guild_id", "keyword", "match_type", "response", "enabled", "created_at"},
+            "tags": {"guild_id", "name", "content", "media_url", "created_by", "created_at"},
+            "auto_replies": {"guild_id", "keyword", "match_type", "response", "media_url", "enabled", "created_at"},
             "auto_messages": {"guild_id", "channel_id", "title", "message", "media_url", "interval_minutes", "enabled", "last_sent_at", "created_at"},
             "blacklist": {"guild_id", "user_id", "username", "reason", "added_by", "created_at"},
             "share_items": {"guild_id", "name", "slots", "price", "description", "created_at"},

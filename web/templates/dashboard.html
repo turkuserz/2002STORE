@@ -244,26 +244,38 @@
     <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
       <h3 class="text-base font-bold text-white" data-i18n="tags_title">Saved Replies (<code>/tag</code>)</h3>
       <p class="text-xs text-zinc-400" data-i18n="tags_vars">Variables: <code>{user}</code>, <code>{username}</code>, <code>{ticket_num}</code>, <code>{server}</code>, <code>{claimer}</code></p>
-      <div class="flex gap-2">
+      <div class="space-y-2">
         <input id="tag-id" type="hidden">
-        <input id="tag-name" type="text" placeholder="Tag name (e.g. payment)" class="w-40 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
-        <input id="tag-content" type="text" placeholder="Reply message..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
-        <button onclick="saveTag()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_save">Save</button>
+        <div class="flex gap-2">
+          <input id="tag-name" type="text" placeholder="Tag name (e.g. payment)" class="w-40 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <input id="tag-content" type="text" placeholder="ข้อความตอบกลับ (เว้นว่างได้ถ้าส่งรูป)..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <button onclick="saveTag()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_save">Save</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="tag-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.mp4,.webm" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+          <input id="tag-media" type="text" placeholder="หรือวางลิงก์รูปภาพ / GIF (https://...)" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
       </div>
       <div id="tags-list" class="space-y-2"></div>
     </div>
 
     <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
       <h3 class="text-base font-bold text-white" data-i18n="ar_title">Keyword Auto-Replies</h3>
-      <div class="flex gap-2">
+      <div class="space-y-2">
         <input id="ar-id" type="hidden">
-        <input id="ar-kw" type="text" placeholder="Keyword" class="w-32 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
-        <select id="ar-type" class="px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
-          <option value="contains">มีคำนี้ (Contains)</option>
-          <option value="exact">ตรงทั้งหมด (Exact)</option>
-        </select>
-        <input id="ar-resp" type="text" placeholder="Auto response..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
-        <button onclick="saveAutoReply()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_add">Add</button>
+        <div class="flex gap-2">
+          <input id="ar-kw" type="text" placeholder="Keyword" class="w-32 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <select id="ar-type" class="px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+            <option value="contains">มีคำนี้ (Contains)</option>
+            <option value="exact">ตรงทั้งหมด (Exact)</option>
+          </select>
+          <input id="ar-resp" type="text" placeholder="ข้อความตอบกลับ (เว้นว่างได้ถ้าส่งรูป)..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <button onclick="saveAutoReply()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_add">Add</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="ar-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.mp4,.webm" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+          <input id="ar-media" type="text" placeholder="หรือวางลิงก์รูปภาพ / GIF (https://...)" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
       </div>
       <div id="ar-list" class="space-y-2"></div>
     </div>
@@ -828,7 +840,7 @@ function renderTagsAndARData(tItems, aItems) {
   cachedAR = aItems || [];
   document.getElementById("tags-list").innerHTML = cachedTags.map(t => `
     <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs gap-2">
-      <div class="min-w-0 truncate"><code class="text-rose-400 font-bold">/tag ${t.name}</code> <span class="text-zinc-300 ml-2">${t.content}</span></div>
+      <div class="min-w-0 truncate"><code class="text-rose-400 font-bold">/tag ${t.name}</code> <span class="text-zinc-300 ml-2">${t.content || "(รูปภาพ)"}</span>${t.media_url ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">🖼️ มีรูป</span>' : ''}</div>
       <div class="flex items-center gap-2 shrink-0">
         <button onclick="editTag(${t.id})" class="text-zinc-300 hover:text-white">แก้ไข</button>
         <button onclick="delTag(${t.id})" class="text-rose-400">ลบ</button>
@@ -837,7 +849,7 @@ function renderTagsAndARData(tItems, aItems) {
   `).join("");
   document.getElementById("ar-list").innerHTML = cachedAR.map(a => `
     <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs gap-2">
-      <div class="min-w-0 truncate"><span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">${a.match_type}</span> <strong class="text-white ml-1">${a.keyword}</strong> → <span class="text-zinc-300">${a.response}</span></div>
+      <div class="min-w-0 truncate"><span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">${a.match_type}</span> <strong class="text-white ml-1">${a.keyword}</strong> → <span class="text-zinc-300">${a.response || "(รูปภาพ)"}</span>${a.media_url ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">🖼️ มีรูป</span>' : ''}</div>
       <div class="flex items-center gap-2 shrink-0">
         <button onclick="editAR(${a.id})" class="text-zinc-300 hover:text-white">แก้ไข</button>
         <button onclick="delAR(${a.id})" class="text-rose-400">ลบ</button>
@@ -858,12 +870,26 @@ function editTag(id) {
   if (!t) return;
   document.getElementById("tag-id").value = t.id;
   document.getElementById("tag-name").value = t.name;
-  document.getElementById("tag-content").value = t.content;
+  document.getElementById("tag-content").value = t.content || "";
+  document.getElementById("tag-media").value = t.media_url || "";
 }
 async function saveTag() {
   const id = document.getElementById("tag-id").value || null;
-  await fetch(`/api/guilds/${GID}/tags`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, name: document.getElementById("tag-name").value, content: document.getElementById("tag-content").value})});
-  document.getElementById("tag-id").value = ""; document.getElementById("tag-name").value = ""; document.getElementById("tag-content").value = "";
+  let mediaRef = document.getElementById("tag-media").value.trim();
+  const fileEl = document.getElementById("tag-file");
+  if (fileEl && fileEl.files && fileEl.files[0]) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดรูปไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+  const res = await fetch(`/api/guilds/${GID}/tags`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, name: document.getElementById("tag-name").value, content: document.getElementById("tag-content").value, media_url: mediaRef})});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "บันทึกแท็กไม่สำเร็จ", false);
+  document.getElementById("tag-id").value = ""; document.getElementById("tag-name").value = ""; document.getElementById("tag-content").value = ""; document.getElementById("tag-media").value = "";
+  if (fileEl) fileEl.value = "";
   showToast(id ? "แก้ไขแท็กเรียบร้อยแล้ว!" : "บันทึกแท็กเรียบร้อยแล้ว!");
   loadTagsAndAR();
 }
@@ -875,12 +901,26 @@ function editAR(id) {
   document.getElementById("ar-id").value = a.id;
   document.getElementById("ar-kw").value = a.keyword;
   document.getElementById("ar-type").value = a.match_type || "contains";
-  document.getElementById("ar-resp").value = a.response;
+  document.getElementById("ar-resp").value = a.response || "";
+  document.getElementById("ar-media").value = a.media_url || "";
 }
 async function saveAutoReply() {
   const id = document.getElementById("ar-id").value || null;
-  await fetch(`/api/guilds/${GID}/auto-replies`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, keyword: document.getElementById("ar-kw").value, match_type: document.getElementById("ar-type").value, response: document.getElementById("ar-resp").value})});
-  document.getElementById("ar-id").value = ""; document.getElementById("ar-kw").value = ""; document.getElementById("ar-resp").value = "";
+  let mediaRef = document.getElementById("ar-media").value.trim();
+  const fileEl = document.getElementById("ar-file");
+  if (fileEl && fileEl.files && fileEl.files[0]) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดรูปไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+  const res = await fetch(`/api/guilds/${GID}/auto-replies`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, keyword: document.getElementById("ar-kw").value, match_type: document.getElementById("ar-type").value, response: document.getElementById("ar-resp").value, media_url: mediaRef})});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "บันทึกคำตอบอัตโนมัติไม่สำเร็จ", false);
+  document.getElementById("ar-id").value = ""; document.getElementById("ar-kw").value = ""; document.getElementById("ar-resp").value = ""; document.getElementById("ar-media").value = "";
+  if (fileEl) fileEl.value = "";
   showToast(id ? "แก้ไขคำตอบอัตโนมัติเรียบร้อยแล้ว!" : "เพิ่มคำตอบอัตโนมัติเรียบร้อยแล้ว!");
   loadTagsAndAR();
 }
