@@ -34,16 +34,15 @@
       text-shadow: 0 1px 2px rgba(170, 170, 170, 0.28);
     }
     .arshi-card {
-      background: linear-gradient(180deg, rgba(20, 20, 22, 0.92) 0%, rgba(12, 12, 14, 0.92) 100%);
+      background: linear-gradient(180deg, #141416 0%, #0c0c0e 100%);
       border: 1px solid #262629;
       border-radius: 12px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px -12px rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(12px);
-      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease, box-shadow 0.28s ease;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 24px -12px rgba(0, 0, 0, 0.75);
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
     .arshi-card:hover {
       border-color: #3e3e44;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 18px 40px -12px rgba(0, 0, 0, 0.85);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 14px 30px -12px rgba(0, 0, 0, 0.85);
     }
     .arshi-btn-primary {
       position: relative;
@@ -52,7 +51,7 @@
       color: #141414;
       font-weight: 600;
       border-radius: 8px;
-      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.14s ease;
     }
     .arshi-btn-primary::before {
       content: "";
@@ -61,7 +60,7 @@
       background: linear-gradient(135deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%, rgba(122,122,122,0.22) 100%);
       pointer-events: none;
     }
-    .arshi-btn-primary:hover { background: #FFFFFF; box-shadow: 0 0 24px rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+    .arshi-btn-primary:hover { background: #FFFFFF; transform: translateY(-1px); }
     .arshi-btn-primary:active { transform: scale(0.98); }
     .arshi-btn-secondary {
       background: #141416;
@@ -70,15 +69,15 @@
       border-radius: 8px;
       font-weight: 600;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, background-color 0.2s ease;
+      transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.14s ease, background-color 0.14s ease;
     }
     .arshi-btn-secondary:hover { background: #1c1c20; border-color: #424248; transform: translateY(-1px); }
     .arshi-btn-secondary:active { transform: scale(0.98); }
     @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(10px); }
+      from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
     }
-    .animate-fade-up { animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .animate-fade-up { animation: fadeUp 0.16s cubic-bezier(0.16, 1, 0.3, 1) both; }
     .arshi-input {
       background: #0D0D0D;
       border: 1.5px solid #252525;

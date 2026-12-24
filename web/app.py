@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -34,6 +35,7 @@ def set_bot(bot: Any) -> None:
 
 def create_app() -> FastAPI:
     app = FastAPI(title=config.BOT_FULL_NAME)
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
 
     @app.middleware("http")
@@ -377,6 +379,65 @@ def create_app() -> FastAPI:
     async def api_stats() -> JSONResponse:
         return JSONResponse(await _live_stats())
 
+    @app.get("/api/guilds/{guild_id}/bootstrap")
+    async def api_guild_bootstrap(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute(
+                """SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
+                    AVG(CASE WHEN first_reply_at IS NOT NULL THEN first_reply_at - created_at END) AS avg_first_reply,
+                    AVG(CASE WHEN closed_at IS NOT NULL THEN closed_at - created_at END) AS avg_resolution,
+                    AVG(CASE WHEN rating IS NOT NULL THEN rating END) AS avg_rating
+                   FROM tickets WHERE guild_id = ?""",
+                (guild_id,),
+            )
+            ov = dict(await cur.fetchone() or {})
+            cur = await conn.execute(
+                """SELECT t.*, c.name AS category_name FROM tickets t
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.guild_id = ? ORDER BY t.created_at DESC LIMIT 100""",
+                (guild_id,),
+            )
+            tickets = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM categories WHERE guild_id = ? ORDER BY id ASC", (guild_id,))
+            categories = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM panels WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            panels = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM tags WHERE guild_id = ? ORDER BY name ASC", (guild_id,))
+            tags = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM auto_replies WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            auto_replies = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM auto_messages WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+            auto_messages = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (guild_id,))
+            s_row = await cur.fetchone()
+            cur = await conn.execute("SELECT * FROM share_items WHERE guild_id = ? ORDER BY id ASC", (guild_id,))
+            share_items = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM blacklist WHERE guild_id = ? ORDER BY created_at DESC", (guild_id,))
+            blacklist = [dict(r) for r in await cur.fetchall()]
+            cur = await conn.execute("SELECT * FROM guilds WHERE guild_id = ?", (guild_id,))
+            g_row = await cur.fetchone()
+            cur = await conn.execute("SELECT * FROM audit_logs WHERE guild_id = ? ORDER BY created_at DESC LIMIT 50", (guild_id,))
+            audit_logs = [dict(r) for r in await cur.fetchall()]
+        finally:
+            await conn.close()
+        return JSONResponse({
+            "overview": ov,
+            "tickets": tickets,
+            "categories": categories,
+            "panels": panels,
+            "tags": tags,
+            "auto_replies": auto_replies,
+            "auto_messages": auto_messages,
+            "share": {"settings": dict(s_row) if s_row else {}, "items": share_items},
+            "blacklist": blacklist,
+            "settings": dict(g_row) if g_row else {},
+            "audit_logs": audit_logs,
+        })
+
     @app.get("/api/guilds/{guild_id}/discord-meta")
     async def api_discord_meta(request: Request, guild_id: str) -> JSONResponse:
         await _require_guild_access(request, guild_id)
@@ -385,6 +446,10 @@ def create_app() -> FastAPI:
             guild = bot_instance.get_guild(int(guild_id))
             if guild:
                 channels = [{"id": str(c.id), "name": c.name} for c in guild.text_channels]
+                for th in guild.threads:
+                    channels.append({"id": str(th.id), "name": f"🧵 {th.name}"})
+                for vc in guild.voice_channels:
+                    channels.append({"id": str(vc.id), "name": f"🔊 {vc.name}"})
                 categories = [{"id": str(c.id), "name": c.name} for c in guild.categories]
                 roles = [{"id": str(r.id), "name": r.name} for r in guild.roles if not r.is_default()]
                 emojis = [
@@ -704,14 +769,25 @@ def create_app() -> FastAPI:
     async def api_save_tag(request: Request, guild_id: str) -> JSONResponse:
         sess = await _require_guild_access(request, guild_id)
         body = await request.json()
+        tag_id = body.get("id")
+        name = str(body.get("name") or "").strip()
+        content = str(body.get("content") or "")
+        if not name or not content:
+            raise HTTPException(status_code=400, detail="กรุณากรอกชื่อแท็กและข้อความ")
         conn = await db.get_db()
         try:
-            await conn.execute(
-                """INSERT INTO tags (guild_id, name, content, created_by, created_at)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(guild_id, name) DO UPDATE SET content = excluded.content""",
-                (guild_id, body["name"].strip(), body["content"], sess["user"]["username"], int(time.time())),
-            )
+            if tag_id:
+                await conn.execute(
+                    "UPDATE tags SET name = ?, content = ? WHERE id = ? AND guild_id = ?",
+                    (name, content, int(tag_id), guild_id),
+                )
+            else:
+                await conn.execute(
+                    """INSERT INTO tags (guild_id, name, content, created_by, created_at)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(guild_id, name) DO UPDATE SET content = excluded.content""",
+                    (guild_id, name, content, sess["user"]["username"], int(time.time())),
+                )
             await conn.commit()
         finally:
             await conn.close()
@@ -744,12 +820,24 @@ def create_app() -> FastAPI:
     async def api_save_autoreply(request: Request, guild_id: str) -> JSONResponse:
         await _require_guild_access(request, guild_id)
         body = await request.json()
+        ar_id = body.get("id")
+        kw = str(body.get("keyword") or "").strip()
+        mt = str(body.get("match_type") or "contains")
+        resp = str(body.get("response") or "")
+        if not kw or not resp:
+            raise HTTPException(status_code=400, detail="กรุณากรอกคำค้นหาและคำตอบ")
         conn = await db.get_db()
         try:
-            await conn.execute(
-                "INSERT INTO auto_replies (guild_id, keyword, match_type, response, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-                (guild_id, body["keyword"].strip(), body.get("match_type", "contains"), body["response"], int(time.time())),
-            )
+            if ar_id:
+                await conn.execute(
+                    "UPDATE auto_replies SET keyword = ?, match_type = ?, response = ? WHERE id = ? AND guild_id = ?",
+                    (kw, mt, resp, int(ar_id), guild_id),
+                )
+            else:
+                await conn.execute(
+                    "INSERT INTO auto_replies (guild_id, keyword, match_type, response, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
+                    (guild_id, kw, mt, resp, int(time.time())),
+                )
             await conn.commit()
         finally:
             await conn.close()
@@ -893,6 +981,7 @@ def create_app() -> FastAPI:
     async def api_save_auto_message(request: Request, guild_id: str) -> JSONResponse:
         sess = await _require_guild_access(request, guild_id)
         body = await request.json()
+        msg_id_in = body.get("id")
         ch_id = str(body.get("channel_id") or "").strip()
         title = str(body.get("title") or "").strip()
         msg = str(body.get("message") or "").strip()
@@ -903,16 +992,24 @@ def create_app() -> FastAPI:
         interval_min = max(1, int(body.get("interval_minutes") or 20))
         conn = await db.get_db()
         try:
-            cur = await conn.execute(
-                """INSERT INTO auto_messages (guild_id, channel_id, title, message, media_url, interval_minutes, enabled, last_sent_at, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)""",
-                (guild_id, ch_id, title, msg, media_url, interval_min, now),
-            )
-            msg_id = cur.lastrowid
+            if msg_id_in:
+                await conn.execute(
+                    """UPDATE auto_messages SET channel_id = ?, title = ?, message = ?, media_url = ?, interval_minutes = ?
+                       WHERE id = ? AND guild_id = ?""",
+                    (ch_id, title, msg, media_url, interval_min, int(msg_id_in), guild_id),
+                )
+                msg_id = int(msg_id_in)
+            else:
+                cur = await conn.execute(
+                    """INSERT INTO auto_messages (guild_id, channel_id, title, message, media_url, interval_minutes, enabled, last_sent_at, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)""",
+                    (guild_id, ch_id, title, msg, media_url, interval_min, now),
+                )
+                msg_id = cur.lastrowid
             await conn.commit()
         finally:
             await conn.close()
-        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "add_auto_message", f"#{ch_id} every {interval_min}m")
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "edit_auto_message" if msg_id_in else "add_auto_message", f"#{ch_id} every {interval_min}m")
         return JSONResponse({"ok": True, "id": msg_id})
 
     @app.post("/api/guilds/{guild_id}/auto-messages/{msg_id}/send")
@@ -1012,7 +1109,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/guilds/{guild_id}/restore")
     async def api_import_backup(request: Request, guild_id: str) -> JSONResponse:
-        await _require_guild_access(request, guild_id)
+        sess = await _require_guild_access(request, guild_id)
         data = await request.json()
         allowed_cols = {
             "categories": {"guild_id", "name", "emoji", "description", "support_role_ids_json", "allowed_role_ids_json", "discord_category_id", "channel_naming", "welcome_message", "questions_json", "created_at"},
@@ -1023,15 +1120,70 @@ def create_app() -> FastAPI:
             "blacklist": {"guild_id", "user_id", "username", "reason", "added_by", "created_at"},
             "share_items": {"guild_id", "name", "slots", "price", "description", "created_at"},
         }
+        guild_cols = {"log_channel_id", "transcript_channel_id", "max_tickets_per_user", "auto_close_hours", "lock_to_claimer", "dm_rating_enabled", "fivem_enabled", "fivem_endpoint", "fivem_secret"}
+        share_cols = {"guild_id", "panel_channel_id", "waiting_channel_id", "ticket_category_id", "allowed_role_ids_json", "admin_role_ids_json", "panel_title", "panel_desc", "banner_url", "btn_label", "btn_emoji", "updated_at"}
+
         conn = await db.get_db()
         try:
+            # 1) Restore guild settings
+            g_rows = data.get("guilds") or []
+            if isinstance(g_rows, list) and g_rows and isinstance(g_rows[0], dict):
+                g_upd = {k: v for k, v in g_rows[0].items() if k in guild_cols}
+                if g_upd:
+                    sets = ",".join(f"{k}=?" for k in g_upd.keys())
+                    await conn.execute(f"UPDATE guilds SET {sets} WHERE guild_id = ?", [*g_upd.values(), guild_id])
+
+            # 2) Restore share_settings
+            s_rows = data.get("share_settings") or []
+            if isinstance(s_rows, list) and s_rows and isinstance(s_rows[0], dict):
+                s_row = dict(s_rows[0])
+                s_row["guild_id"] = guild_id
+                s_safe = {k: v for k, v in s_row.items() if k in share_cols}
+                if s_safe:
+                    await conn.execute("DELETE FROM share_settings WHERE guild_id = ?", (guild_id,))
+                    cols = ",".join(s_safe.keys())
+                    qs = ",".join("?" for _ in s_safe)
+                    await conn.execute(f"INSERT INTO share_settings ({cols}) VALUES ({qs})", list(s_safe.values()))
+
+            # 3) Restore categories first and build old_id -> new_id map for panels
+            cat_id_map: dict[int, int] = {}
+            await conn.execute("DELETE FROM categories WHERE guild_id = ?", (guild_id,))
+            for row in data.get("categories", []):
+                if not isinstance(row, dict):
+                    continue
+                old_id = row.get("id")
+                row_copy = dict(row)
+                row_copy["guild_id"] = guild_id
+                safe_row = {k: v for k, v in row_copy.items() if k in allowed_cols["categories"]}
+                if not safe_row:
+                    continue
+                cols = ",".join(safe_row.keys())
+                qs = ",".join("?" for _ in safe_row)
+                cur = await conn.execute(f"INSERT INTO categories ({cols}) VALUES ({qs})", list(safe_row.values()))
+                if old_id is not None and cur.lastrowid:
+                    try:
+                        cat_id_map[int(old_id)] = int(cur.lastrowid)
+                    except Exception:
+                        pass
+
+            # 4) Restore remaining tables
             for tbl, valid_cols in allowed_cols.items():
+                if tbl == "categories":
+                    continue
                 await conn.execute(f"DELETE FROM {tbl} WHERE guild_id = ?", (guild_id,))
                 for row in data.get(tbl, []):
                     if not isinstance(row, dict):
                         continue
-                    row["guild_id"] = guild_id
-                    safe_row = {k: v for k, v in row.items() if k in valid_cols}
+                    row_copy = dict(row)
+                    row_copy["guild_id"] = guild_id
+                    if tbl == "panels" and cat_id_map and row_copy.get("category_ids_json"):
+                        try:
+                            old_cids = json.loads(row_copy["category_ids_json"])
+                            new_cids = [cat_id_map.get(int(cid), int(cid)) for cid in old_cids]
+                            row_copy["category_ids_json"] = json.dumps(new_cids)
+                        except Exception:
+                            pass
+                    safe_row = {k: v for k, v in row_copy.items() if k in valid_cols}
                     if not safe_row:
                         continue
                     cols = ",".join(safe_row.keys())
@@ -1040,6 +1192,7 @@ def create_app() -> FastAPI:
             await conn.commit()
         finally:
             await conn.close()
+        await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "restore_backup", "Restored 100% config & data")
         return JSONResponse({"ok": True})
 
     @app.delete("/api/guilds/{guild_id}/auto-messages/{msg_id}")

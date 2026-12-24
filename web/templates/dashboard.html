@@ -245,6 +245,7 @@
       <h3 class="text-base font-bold text-white" data-i18n="tags_title">Saved Replies (<code>/tag</code>)</h3>
       <p class="text-xs text-zinc-400" data-i18n="tags_vars">Variables: <code>{user}</code>, <code>{username}</code>, <code>{ticket_num}</code>, <code>{server}</code>, <code>{claimer}</code></p>
       <div class="flex gap-2">
+        <input id="tag-id" type="hidden">
         <input id="tag-name" type="text" placeholder="Tag name (e.g. payment)" class="w-40 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
         <input id="tag-content" type="text" placeholder="Reply message..." class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
         <button onclick="saveTag()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white" data-i18n="btn_save">Save</button>
@@ -255,6 +256,7 @@
     <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4">
       <h3 class="text-base font-bold text-white" data-i18n="ar_title">Keyword Auto-Replies</h3>
       <div class="flex gap-2">
+        <input id="ar-id" type="hidden">
         <input id="ar-kw" type="text" placeholder="Keyword" class="w-32 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
         <select id="ar-type" class="px-2 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
           <option value="contains">มีคำนี้ (Contains)</option>
@@ -270,7 +272,11 @@
   <!-- TAB: AUTO-BROADCAST MESSAGES (EVERY 20 MIN) -->
   <section id="tab-automsg" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
     <div class="lg:col-span-5 arshi-card p-5 space-y-4">
-      <h3 class="text-base font-bold text-white">ตั้งเวลาส่งข้อความออโต้ (ทุกๆ 20 นาที)</h3>
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">ตั้งเวลาส่งข้อความออโต้ (ทุกๆ 20 นาที)</h3>
+        <button type="button" onclick="resetAutoMessageForm()" class="text-xs text-zinc-400 hover:text-white">ล้างฟอร์ม</button>
+      </div>
+      <input id="am-id" type="hidden">
       <div>
         <label class="text-xs text-zinc-400">เลือกห้อง Discord ที่จะให้บอทส่งข้อความ</label>
         <select id="am-channel" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></select>
@@ -816,48 +822,80 @@ async function deletePanel(id) {
   loadPanels();
 }
 
+let cachedTags = [], cachedAR = [], cachedAutoMsgs = [];
+function renderTagsAndARData(tItems, aItems) {
+  cachedTags = tItems || [];
+  cachedAR = aItems || [];
+  document.getElementById("tags-list").innerHTML = cachedTags.map(t => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs gap-2">
+      <div class="min-w-0 truncate"><code class="text-rose-400 font-bold">/tag ${t.name}</code> <span class="text-zinc-300 ml-2">${t.content}</span></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="editTag(${t.id})" class="text-zinc-300 hover:text-white">แก้ไข</button>
+        <button onclick="delTag(${t.id})" class="text-rose-400">ลบ</button>
+      </div>
+    </div>
+  `).join("");
+  document.getElementById("ar-list").innerHTML = cachedAR.map(a => `
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs gap-2">
+      <div class="min-w-0 truncate"><span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">${a.match_type}</span> <strong class="text-white ml-1">${a.keyword}</strong> → <span class="text-zinc-300">${a.response}</span></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="editAR(${a.id})" class="text-zinc-300 hover:text-white">แก้ไข</button>
+        <button onclick="delAR(${a.id})" class="text-rose-400">ลบ</button>
+      </div>
+    </div>
+  `).join("");
+}
+
 async function loadTagsAndAR() {
   const [tRes, aRes] = await Promise.all([fetch(`/api/guilds/${GID}/tags`), fetch(`/api/guilds/${GID}/auto-replies`)]);
   const tData = await tRes.json();
   const aData = await aRes.json();
-  document.getElementById("tags-list").innerHTML = tData.items.map(t => `
-    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
-      <div><code class="text-rose-400 font-bold">/tag ${t.name}</code> <span class="text-zinc-300 ml-2">${t.content}</span></div>
-      <button onclick="delTag(${t.id})" class="text-rose-400">Delete</button>
-    </div>
-  `).join("");
-  document.getElementById("ar-list").innerHTML = aData.items.map(a => `
-    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
-      <div><span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">${a.match_type}</span> <strong class="text-white ml-1">${a.keyword}</strong> → <span class="text-zinc-300">${a.response}</span></div>
-      <button onclick="delAR(${a.id})" class="text-rose-400">Delete</button>
-    </div>
-  `).join("");
+  renderTagsAndARData(tData.items, aData.items);
 }
 
+function editTag(id) {
+  const t = cachedTags.find(x => x.id === id);
+  if (!t) return;
+  document.getElementById("tag-id").value = t.id;
+  document.getElementById("tag-name").value = t.name;
+  document.getElementById("tag-content").value = t.content;
+}
 async function saveTag() {
-  await fetch(`/api/guilds/${GID}/tags`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name: document.getElementById("tag-name").value, content: document.getElementById("tag-content").value})});
-  document.getElementById("tag-name").value = ""; document.getElementById("tag-content").value = "";
+  const id = document.getElementById("tag-id").value || null;
+  await fetch(`/api/guilds/${GID}/tags`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, name: document.getElementById("tag-name").value, content: document.getElementById("tag-content").value})});
+  document.getElementById("tag-id").value = ""; document.getElementById("tag-name").value = ""; document.getElementById("tag-content").value = "";
+  showToast(id ? "แก้ไขแท็กเรียบร้อยแล้ว!" : "บันทึกแท็กเรียบร้อยแล้ว!");
   loadTagsAndAR();
 }
 async function delTag(id) { await fetch(`/api/guilds/${GID}/tags/${id}`, {method: "DELETE"}); loadTagsAndAR(); }
 
+function editAR(id) {
+  const a = cachedAR.find(x => x.id === id);
+  if (!a) return;
+  document.getElementById("ar-id").value = a.id;
+  document.getElementById("ar-kw").value = a.keyword;
+  document.getElementById("ar-type").value = a.match_type || "contains";
+  document.getElementById("ar-resp").value = a.response;
+}
 async function saveAutoReply() {
-  await fetch(`/api/guilds/${GID}/auto-replies`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({keyword: document.getElementById("ar-kw").value, match_type: document.getElementById("ar-type").value, response: document.getElementById("ar-resp").value})});
-  document.getElementById("ar-kw").value = ""; document.getElementById("ar-resp").value = "";
+  const id = document.getElementById("ar-id").value || null;
+  await fetch(`/api/guilds/${GID}/auto-replies`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, keyword: document.getElementById("ar-kw").value, match_type: document.getElementById("ar-type").value, response: document.getElementById("ar-resp").value})});
+  document.getElementById("ar-id").value = ""; document.getElementById("ar-kw").value = ""; document.getElementById("ar-resp").value = "";
+  showToast(id ? "แก้ไขคำตอบอัตโนมัติเรียบร้อยแล้ว!" : "เพิ่มคำตอบอัตโนมัติเรียบร้อยแล้ว!");
   loadTagsAndAR();
 }
 async function delAR(id) { await fetch(`/api/guilds/${GID}/auto-replies/${id}`, {method: "DELETE"}); loadTagsAndAR(); }
 
-async function loadAutoMessages() {
-  const res = await fetch(`/api/guilds/${GID}/auto-messages`);
-  const d = await res.json();
-  document.getElementById("am-list").innerHTML = d.items.length ? d.items.map(m => `
+function renderAutoMessagesData(items) {
+  cachedAutoMsgs = items || [];
+  document.getElementById("am-list").innerHTML = cachedAutoMsgs.length ? cachedAutoMsgs.map(m => `
     <div class="arshi-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="min-w-0">
         <div class="font-bold text-white text-sm">${m.title || "(ไม่มีหัวข้อ)"} <span class="text-xs text-[#BCBCBC] font-normal">· ทุก ${m.interval_minutes} นาที · ห้อง #${m.channel_id}</span></div>
-        <div class="text-xs text-zinc-400 mt-1 whitespace-pre-wrap">${m.message}</div>
+        <div class="text-xs text-zinc-400 mt-1 whitespace-pre-wrap">${m.message || "(รูปภาพ/ไฟล์)"}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
+        <button onclick="editAutoMessage(${m.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs">แก้ไข</button>
         <button onclick="sendAutoMessageNow(${m.id})" class="arshi-btn-primary px-3 py-1.5 text-xs">ส่งทันที</button>
         <button onclick="delAutoMessage(${m.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs text-rose-400">ลบ</button>
       </div>
@@ -865,7 +903,35 @@ async function loadAutoMessages() {
   `).join("") : '<div class="arshi-card p-6 text-center text-xs text-zinc-500">ยังไม่มีข้อความออโต้</div>';
 }
 
+async function loadAutoMessages() {
+  const res = await fetch(`/api/guilds/${GID}/auto-messages`);
+  const d = await res.json();
+  renderAutoMessagesData(d.items);
+}
+
+function editAutoMessage(id) {
+  const m = cachedAutoMsgs.find(x => x.id === id);
+  if (!m) return;
+  document.getElementById("am-id").value = m.id;
+  if (m.channel_id) document.getElementById("am-channel").value = m.channel_id;
+  document.getElementById("am-title").value = m.title || "";
+  document.getElementById("am-message").value = m.message || "";
+  document.getElementById("am-media").value = m.media_url || "";
+  document.getElementById("am-interval").value = m.interval_minutes || 20;
+  showToast("โหลดข้อความเข้าฟอร์มแล้ว แก้ไขแล้วกดบันทึกได้เลย");
+}
+
+function resetAutoMessageForm() {
+  document.getElementById("am-id").value = "";
+  document.getElementById("am-title").value = "";
+  document.getElementById("am-message").value = "";
+  document.getElementById("am-media").value = "";
+  const fileEl = document.getElementById("am-file");
+  if (fileEl) fileEl.value = "";
+}
+
 async function saveAutoMessage(testNow = false) {
+  const amId = document.getElementById("am-id").value || null;
   const ch = document.getElementById("am-channel").value;
   const title = document.getElementById("am-title").value.trim();
   const msg = document.getElementById("am-message").value.trim();
@@ -889,6 +955,7 @@ async function saveAutoMessage(testNow = false) {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
+      id: amId,
       channel_id: ch,
       title: title,
       message: msg,
@@ -898,14 +965,11 @@ async function saveAutoMessage(testNow = false) {
   });
   const saved = await res.json();
   if (!res.ok) return showToast(saved.detail || "บันทึกไม่สำเร็จ", false);
-  document.getElementById("am-title").value = "";
-  document.getElementById("am-message").value = "";
-  document.getElementById("am-media").value = "";
-  if (fileEl) fileEl.value = "";
+  resetAutoMessageForm();
   if (testNow && saved.id) {
     await sendAutoMessageNow(saved.id);
   } else {
-    showToast("เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
+    showToast(amId ? "แก้ไขข้อความออโต้เรียบร้อยแล้ว!" : "เพิ่มข้อความออโต้เรียบร้อยแล้ว!");
   }
   loadAutoMessages();
 }
@@ -1088,17 +1152,21 @@ async function exportBackup() {
 async function importBackup(input) {
   const f = input.files && input.files[0];
   if (!f) return;
-  const text = await f.text();
-  const res = await fetch(`/api/guilds/${GID}/restore`, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: text
-  });
-  if (res.ok) {
-    showToast("กู้คืนข้อมูลทั้งหมดเรียบร้อยแล้ว!");
-    initDashboard();
-  } else {
-    showToast("ไฟล์สำรองไม่ถูกต้อง", false);
+  try {
+    const text = await f.text();
+    const res = await fetch(`/api/guilds/${GID}/restore`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: text
+    });
+    if (res.ok) {
+      showToast("กู้คืนข้อมูลและการตั้งค่าทั้งหมด 100% เรียบร้อยแล้ว!");
+      await initDashboard();
+    } else {
+      showToast("ไฟล์สำรองไม่ถูกต้อง", false);
+    }
+  } finally {
+    input.value = "";
   }
 }
 
@@ -1274,16 +1342,28 @@ async function initDashboard() {
     </label>
   `).join("");
   const dmEp = document.getElementById("dm-emoji-picker");
-  if (dmEp && discordEmojis.length) {
+  if (dmEp && emojis.length) {
     dmEp.classList.remove("hidden");
-    dmEp.innerHTML = discordEmojis.map(em => `
-      <button type="button" onclick="document.getElementById('dm-message').value += ' ${em.markup}'" title="${em.name}" class="p-1 rounded hover:bg-[#1E1E1E]">
-        <img src="${em.url}" alt="${em.name}" class="w-5 h-5 object-contain">
+    dmEp.innerHTML = emojis.map(e => `
+      <button type="button" onclick="document.getElementById('dm-message').value += ' ${e.tag}'" title=":${e.name}:" class="p-1 rounded hover:bg-[#1E1E1E]">
+        <img src="${e.url}" alt="${e.name}" class="w-5 h-5 object-contain">
       </button>
     `).join("");
   }
 
-  await Promise.all([loadOverview(), loadTickets(), loadCategories(), loadPanels(), loadTagsAndAR(), loadAutoMessages(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
+  const bRes = await fetch(`/api/guilds/${GID}/bootstrap`);
+  if (bRes.ok) {
+    const b = await bRes.json();
+    const ov = b.overview || {};
+    document.getElementById("kpi-total").textContent = ov.total ?? 0;
+    document.getElementById("kpi-open").textContent = ov.open_count ?? 0;
+    document.getElementById("kpi-reply").textContent = fmtDur(ov.avg_first_reply);
+    document.getElementById("kpi-res").textContent = fmtDur(ov.avg_resolution);
+    document.getElementById("kpi-rating").textContent = ov.avg_rating ? `${Number(ov.avg_rating).toFixed(1)} ★` : "—";
+    renderTagsAndARData(b.tags, b.auto_replies);
+    renderAutoMessagesData(b.auto_messages);
+  }
+  await Promise.all([loadTickets(), loadCategories(), loadPanels(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
 }
 
 document.addEventListener("DOMContentLoaded", initDashboard);
