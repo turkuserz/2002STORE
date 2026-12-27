@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Select Server · {{ bot_full_name }}{% endblock %}
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 sm:px-6 pt-10 space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-2xl sm:text-3xl arshi-title uppercase" data-i18n="servers_title">Select a server</h1>
+      <p class="text-sm text-[#BCBCBC] mt-1" data-i18n="servers_sub">Choose a Discord server to configure 2002store Ticket Tool</p>
+    </div>
+    {% if is_demo %}
+      <span class="px-3 py-1.5 rounded-[7px] bg-[#141414] border border-[#252525] text-[#D5D5D5] text-xs font-medium">
+        Local Preview Mode (Configure Discord OAuth2 in .env for live servers)
+      </span>
+    {% endif %}
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for s in servers %}
+    <div class="arshi-card p-5 flex flex-col justify-between gap-5 hover:border-[#383838] transition">
+      <div class="flex items-center gap-4">
+        {% if s.icon %}
+          <img src="{{ s.icon }}" class="w-12 h-12 rounded-[7px] object-cover border border-[#252525]" alt="{{ s.name }}">
+        {% else %}
+          <div class="w-12 h-12 rounded-[7px] bg-[#161616] border border-[#252525] flex items-center justify-center text-white font-bold text-lg">
+            {{ s.name[0] }}
+          </div>
+        {% endif %}
+        <div class="min-w-0">
+          <h3 class="font-bold text-white truncate">{{ s.name }}</h3>
+          <span class="inline-flex items-center gap-1.5 text-xs {{ 'text-emerald-400' if s.bot_in else 'text-[#888888]' }}">
+            <span class="w-2 h-2 rounded-full {{ 'bg-emerald-400' if s.bot_in else 'bg-[#555555]' }}"></span>
+            {{ 'Bot Installed' if s.bot_in else 'Bot Not Added' }}
+          </span>
+        </div>
+      </div>
+
+      {% if s.bot_in %}
+        <a href="/servers/{{ s.id }}" class="arshi-btn-primary w-full py-2.5 text-center text-sm" data-i18n="manage_btn">
+          Manage Dashboard
+        </a>
+      {% else %}
+        <a href="{{ s.invite_url }}" target="_blank" class="arshi-btn-secondary w-full py-2.5 text-center text-sm" data-i18n="invite_btn">
+          + Invite Bot
+        </a>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="col-span-full arshi-card p-10 text-center text-[#BCBCBC]">
+      No manageable Discord servers found on your account.
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

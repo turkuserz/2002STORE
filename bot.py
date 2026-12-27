@@ -973,35 +973,79 @@ class Store2002Bot(commands.Bot):
     def _build_share_room_embed(self, room: dict[str, Any], settings: dict[str, Any]) -> discord.Embed:
         member_ids = json.loads(room.get("member_ids_json") or "[]")
         slots = int(room["slots"])
-        is_full = room["status"] == "full" or len(member_ids) >= slots
+        count = len(member_ids)
+        is_full = room["status"] == "full" or count >= slots
         if room["status"] == "closed":
-            status_line = "  ﹒ ปิดห้องแล้ว"
+            status_val = "🔒 ปิดห้องแล้ว"
             color = 0x52525B
         elif is_full:
-            ch_ref = f"<#{room['ticket_channel_id']}>" if room.get("ticket_channel_id") else "เปิด Ticket แล้ว"
-            status_line = f"  ﹒ ครบแล้ว → {ch_ref}"
+            ch_ref = f"<#{room['ticket_channel_id']}>" if room.get("ticket_channel_id") else "สร้าง Ticket แล้ว"
+            status_val = f"✅ ครบแล้ว\n{ch_ref}"
             color = 0x22C55E
         else:
-            status_line = f"  ﹒ กำลังรอคน ({len(member_ids)}/{slots} คน)"
-            color = 0xE5E5E5
+            status_val = "⏳ รอคนเพิ่ม"
+            color = 0x2B2D31
 
-        members_str = "\n".join(f"• <@{uid}>" for uid in member_ids) if member_ids else "• ยังไม่มีผู้เข้าร่วม"
-        desc = (
-            f"↷︰ **{room['item_name']}** ₊˚⊹\n"
-            f"┆ หาร `{slots}` คน · ฿{room['price']}/คน\n"
-            f"{status_line}\n\n"
-            f"{members_str}"
+        slot_lines = []
+        for idx in range(slots):
+            num = f"{idx + 1:02d}"
+            if idx < count:
+                slot_lines.append(f"> `{num}` 🟢 <@{member_ids[idx]}>")
+            else:
+                slot_lines.append(f"> `{num}` ⚪ ว่าง — กดปุ่มเข้าร่วมด้านล่าง")
+
+        price_lines = [f"**฿{room['price']} / คน**"]
+        if room.get("old_price"):
+            price_lines.append(f"(เดิม ~~฿{room['old_price']}~~) 🔥")
+        if room.get("normal_price"):
+            price_lines.append(f"(ปกติ ~~฿{room['normal_price']}~~)")
+
+        boxes = "■" * count + "□" * max(slots - count, 0)
+        author_text = settings.get("panel_title") or "ระบบหารสินค้าอัตโนมัติ"
+
+        embed = discord.Embed(title=f"✦ {room['item_name']}", color=color)
+        embed.set_author(name=author_text)
+        embed.add_field(name="รายชื่อผู้ร่วมหาร", value="\n".join(slot_lines), inline=False)
+        embed.add_field(name="ราคาหาร", value="\n".join(price_lines), inline=True)
+        embed.add_field(name="จำนวนคน", value=f"`{count} / {slots}` {boxes}", inline=True)
+        embed.add_field(name="สถานะ", value=status_val, inline=True)
+
+        banner = room.get("banner_url") or settings.get("banner_url")
+        if banner:
+            embed.set_image(url=banner)
+
+        footer_tpl = settings.get("footer_text") or "ครบ {max} คนระบบสร้างห้อง Ticket ชำระเงินอัตโนมัติ"
+        embed.set_footer(
+            text=footer_tpl.replace("{max}", str(slots)),
+            icon_url=settings.get("footer_icon_url") or None,
         )
-        embed = discord.Embed(description=desc, color=color)
-        if settings.get("footer_text"):
-            embed.set_footer(text=settings["footer_text"], icon_url=settings.get("footer_icon_url") or None)
         return embed
 
-    def _build_share_room_view(self, room_id: int, disabled: bool = False) -> discord.ui.View:
+    def _build_share_room_view(self, room_id: int, room: dict[str, Any] | None = None, disabled: bool = False) -> discord.ui.View:
+        count = 0
+        slots = 2
+        if room:
+            count = len(json.loads(room.get("member_ids_json") or "[]"))
+            slots = int(room.get("slots") or 2)
         view = discord.ui.View(timeout=None)
-        view.add_item(discord.ui.Button(label="เข้าร่วม", emoji="✅", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_join:{room_id}", disabled=disabled))
-        view.add_item(discord.ui.Button(label="ออก", emoji="⚫", style=discord.ButtonStyle.secondary, custom_id=f"2002_share_leave:{room_id}", disabled=disabled))
-        view.add_item(discord.ui.Button(label="ปิดห้อง", emoji="🔒", style=discord.ButtonStyle.danger, custom_id=f"2002_share_close:{room_id}", disabled=disabled))
+        view.add_item(discord.ui.Button(
+            label=f"✦ เข้าร่วมหาร ({count}/{slots})",
+            style=discord.ButtonStyle.success,
+            custom_id=f"2002_share_join:{room_id}",
+            disabled=disabled or (count >= slots),
+        ))
+        view.add_item(discord.ui.Button(
+            label="↩ ออกจากคิว",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"2002_share_leave:{room_id}",
+            disabled=disabled,
+        ))
+        view.add_item(discord.ui.Button(
+            label="🔒 ปิดห้อง (Admin)",
+            style=discord.ButtonStyle.danger,
+            custom_id=f"2002_share_close:{room_id}",
+            disabled=disabled,
+        ))
         return view
 
     async def send_share_panel(self, guild_id: str, channel_id: str) -> tuple[bool, str]:
@@ -1135,9 +1179,21 @@ class Store2002Bot(commands.Bot):
             now = int(time.time())
             members = [str(interaction.user.id)]
             cur = await conn.execute(
-                """INSERT INTO share_rooms (guild_id, item_id, item_name, slots, price, channel_id, member_ids_json, status, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?)""",
-                (gid, item["id"], item["name"], item["slots"], item["price"], str(target_ch.id), json.dumps(members), now),
+                """INSERT INTO share_rooms (guild_id, item_id, item_name, slots, price, old_price, normal_price, banner_url, channel_id, member_ids_json, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)""",
+                (
+                    gid,
+                    item["id"],
+                    item["name"],
+                    item["slots"],
+                    item["price"],
+                    item.get("old_price") or "",
+                    item.get("normal_price") or "",
+                    item.get("banner_url") or "",
+                    str(target_ch.id),
+                    json.dumps(members),
+                    now,
+                ),
             )
             room_id = cur.lastrowid
             await conn.commit()
@@ -1147,7 +1203,7 @@ class Store2002Bot(commands.Bot):
             await conn.close()
 
         embed = self._build_share_room_embed(room, settings)
-        msg = await target_ch.send(embed=embed, view=self._build_share_room_view(room_id))
+        msg = await target_ch.send(embed=embed, view=self._build_share_room_view(room_id, room=room))
         conn = await db.get_db()
         try:
             await conn.execute("UPDATE share_rooms SET message_id = ? WHERE id = ?", (str(msg.id), room_id))
@@ -1251,7 +1307,7 @@ class Store2002Bot(commands.Bot):
         finally:
             await conn.close()
 
-        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, disabled=is_full))
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, room=room, disabled=is_full))
 
     async def handle_share_leave(self, interaction: discord.Interaction, room_id: int) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
@@ -1285,7 +1341,7 @@ class Store2002Bot(commands.Bot):
         finally:
             await conn.close()
 
-        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id))
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, room=room))
 
     async def handle_share_close(self, interaction: discord.Interaction, room_id: int) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
@@ -1313,7 +1369,7 @@ class Store2002Bot(commands.Bot):
         finally:
             await conn.close()
 
-        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, disabled=True))
+        await interaction.response.edit_message(embed=self._build_share_room_embed(room, settings), view=self._build_share_room_view(room_id, room=room, disabled=True))
 
     async def _register_commands(self) -> None:
         bot = self

@@ -268,6 +268,9 @@ async def init_db() -> None:
                     name TEXT NOT NULL,
                     slots INTEGER DEFAULT 2,
                     price TEXT DEFAULT '0',
+                    old_price TEXT DEFAULT '',
+                    normal_price TEXT DEFAULT '',
+                    banner_url TEXT DEFAULT '',
                     description TEXT DEFAULT '',
                     created_at INTEGER NOT NULL
                 )""",
@@ -278,6 +281,9 @@ async def init_db() -> None:
                     item_name TEXT NOT NULL,
                     slots INTEGER NOT NULL,
                     price TEXT NOT NULL,
+                    old_price TEXT DEFAULT '',
+                    normal_price TEXT DEFAULT '',
+                    banner_url TEXT DEFAULT '',
                     channel_id TEXT DEFAULT '',
                     message_id TEXT DEFAULT '',
                     member_ids_json TEXT DEFAULT '[]',
@@ -298,6 +304,12 @@ async def init_db() -> None:
                 """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_replies ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_messages ADD COLUMN IF NOT EXISTS last_message_id TEXT DEFAULT ''""",
+                """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS old_price TEXT DEFAULT ''""",
+                """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS normal_price TEXT DEFAULT ''""",
+                """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS banner_url TEXT DEFAULT ''""",
+                """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS old_price TEXT DEFAULT ''""",
+                """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS normal_price TEXT DEFAULT ''""",
+                """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS banner_url TEXT DEFAULT ''""",
             ]
             for st in stmts:
                 await conn.execute(st)
@@ -557,6 +569,12 @@ async def init_db() -> None:
             "ALTER TABLE share_settings ADD COLUMN btn_waiting_emoji TEXT DEFAULT '📋'",
             "ALTER TABLE share_settings ADD COLUMN ticket_naming TEXT DEFAULT 'share-{num}'",
             "ALTER TABLE share_settings ADD COLUMN welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!'",
+            "ALTER TABLE share_items ADD COLUMN old_price TEXT DEFAULT ''",
+            "ALTER TABLE share_items ADD COLUMN normal_price TEXT DEFAULT ''",
+            "ALTER TABLE share_items ADD COLUMN banner_url TEXT DEFAULT ''",
+            "ALTER TABLE share_rooms ADD COLUMN old_price TEXT DEFAULT ''",
+            "ALTER TABLE share_rooms ADD COLUMN normal_price TEXT DEFAULT ''",
+            "ALTER TABLE share_rooms ADD COLUMN banner_url TEXT DEFAULT ''",
         ):
             try:
                 await db.execute(col_sql)

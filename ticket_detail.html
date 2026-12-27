@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ "%04d"|format(ticket.ticket_number) }} · {{ bot_full_name }}{% endblock %}
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+
+  <!-- Header -->
+  <div class="arshi-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div class="space-y-1">
+      <div class="flex items-center gap-2.5">
+        <span class="font-mono text-rose-400 font-bold">#{{ "%04d"|format(ticket.ticket_number) }}</span>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold {{ 'bg-emerald-500/15 text-emerald-400' if ticket.status == 'open' else 'bg-zinc-800 text-zinc-400' }}">
+          {{ ticket.status|upper }}
+        </span>
+        <span class="text-xs text-zinc-500">{{ ticket.guild_name }} · {{ ticket.category_name or 'Support' }}</span>
+      </div>
+      <h1 class="text-xl font-bold text-white">{{ ticket.subject or 'Support Ticket' }}</h1>
+      <div class="text-xs text-zinc-400">
+        Opener: <strong class="text-zinc-200">{{ ticket.opener_name }}</strong>
+        · Claimer: <strong class="text-zinc-200">{{ ticket.claimer_name or 'Unclaimed' }}</strong>
+        {% if ticket.rating %} · Rating: <span class="text-amber-400">{{ '★' * ticket.rating }}</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="/api/tickets/{{ ticket.id }}/transcript.html" class="arshi-btn-secondary px-4 py-2 text-xs" data-i18n="btn_download_html">
+        Download HTML
+      </a>
+      {% if is_staff and ticket.status == 'open' %}
+        <button onclick="claimTicket()" class="arshi-btn-secondary px-4 py-2 text-xs" data-i18n="btn_claim">
+          Claim
+        </button>
+        <button onclick="closeTicket()" class="arshi-btn-primary px-4 py-2 text-xs" data-i18n="btn_close_ticket">
+          Close Ticket
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if is_staff and ticket.fivem_enabled and ticket.status == 'open' %}
+  <!-- FiveM Quick Actions -->
+  <div class="arshi-card p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold text-white uppercase tracking-wider" data-i18n="fivem_actions_title">FiveM In-Game Actions</h2>
+      <span id="fivem-status" class="text-xs text-[#BCBCBC]"></span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <input id="fivem-player" type="text" placeholder="Player ID / Steam / License" class="arshi-input px-3 py-2 text-sm">
+      <input id="fivem-param" type="text" placeholder="Item / Coords (for Give/TP)" class="arshi-input px-3 py-2 text-sm">
+      <button onclick="runFiveM('revive')" class="arshi-btn-primary px-3 py-2 text-xs" data-i18n="fivem_revive">Revive Player</button>
+      <div class="flex gap-2">
+        <button onclick="runFiveM('teleport')" class="arshi-btn-secondary flex-1 px-3 py-2 text-xs" data-i18n="fivem_tp">Teleport</button>
+        <button onclick="runFiveM('giveitem')" class="arshi-btn-secondary flex-1 px-3 py-2 text-xs" data-i18n="fivem_give">Give Item</button>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Chat Transcript -->
+  <div class="arshi-card divide-y divide-[#252525]">
+    {% for m in messages %}
+    <div class="p-4 flex gap-3.5">
+      <img src="{{ m.author_avatar or 'https://cdn.discordapp.com/embed/avatars/0.png' }}" class="w-10 h-10 rounded-full bg-zinc-800 shrink-0" alt="avatar">
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm text-white">{{ m.author_name }}</span>
+          {% if m.is_staff %}
+            <span class="px-1.5 py-0.5 rounded bg-rose-600 text-[10px] font-bold text-white">STAFF</span>
+          {% elif m.is_bot %}
+            <span class="px-1.5 py-0.5 rounded bg-indigo-600 text-[10px] font-bold text-white">BOT</span>
+          {% endif %}
+        </div>
+        <div class="text-sm text-zinc-300 whitespace-pre-wrap break-words">{{ m.content }}</div>
+      </div>
+    </div>
+    {% else %}
+    <div class="p-10 text-center text-zinc-500 text-sm">No messages recorded yet.</div>
+    {% endfor %}
+  </div>
+
+  {% if is_staff and ticket.status == 'open' %}
+  <form onsubmit="sendReply(event)" class="flex gap-3">
+    <input id="reply-input" type="text" placeholder="Reply to ticket from 2002store Dashboard..." class="flex-1 px-4 py-3 rounded-xl bg-[#111114] border border-zinc-800 text-sm text-white focus:outline-none focus:border-rose-500">
+    <button type="submit" class="arshi-btn-primary px-6 py-3 text-sm" data-i18n="btn_send_reply">Send Reply</button>
+  </form>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TICKET_ID = {{ ticket.id }};
+const GUILD_ID = "{{ ticket.guild_id }}";
+
+async function sendReply(e) {
+  e.preventDefault();
+  const input = document.getElementById("reply-input");
+  const content = input.value.trim();
+  if (!content) return;
+  const res = await fetch(`/api/tickets/${TICKET_ID}/reply`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({content})
+  });
+  if (res.ok) location.reload();
+}
+
+async function claimTicket() {
+  await fetch(`/api/tickets/${TICKET_ID}/claim`, {method: "POST"});
+  location.reload();
+}
+
+async function closeTicket() {
+  const reason = prompt("Close reason:", "Resolved");
+  if (reason === null) return;
+  await fetch(`/api/tickets/${TICKET_ID}/close`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({reason})
+  });
+  location.reload();
+}
+
+async function runFiveM(action) {
+  const target = document.getElementById("fivem-player").value.trim();
+  const param = document.getElementById("fivem-param").value.trim();
+  if (!target) return alert("Enter Player ID / Identifier first");
+  const res = await fetch(`/api/guilds/${GUILD_ID}/fivem`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ticket_id: TICKET_ID, action, target_player: target, params: {value: param}})
+  });
+  const data = await res.json();
+  document.getElementById("fivem-status").textContent = data.result;
+}
+</script>
+{% endblock %}
