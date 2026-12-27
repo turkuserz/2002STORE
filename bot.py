@@ -1185,6 +1185,7 @@ class Store2002Bot(commands.Bot):
             )
 
             async def on_submit(self, modal_inter: discord.Interaction) -> None:
+                await modal_inter.response.defer(ephemeral=True)
                 st = _get_state(modal_inter.user.id)
                 stars = st["stars"]
                 prod_id = st["product_ch_id"]
@@ -1214,8 +1215,11 @@ class Store2002Bot(commands.Bot):
                 if dest_ch is None or not hasattr(dest_ch, "send"):
                     dest_ch = modal_inter.channel
 
-                await dest_ch.send(out_text)
-                await modal_inter.response.send_message(f"✅ ส่งรีวิวของคุณเรียบร้อยแล้วที่ {dest_ch.mention}!", ephemeral=True)
+                try:
+                    await dest_ch.send(out_text)
+                    await modal_inter.followup.send(f"✅ ส่งรีวิวของคุณเรียบร้อยแล้วที่ {dest_ch.mention}!", ephemeral=True)
+                except Exception as exc:
+                    await modal_inter.followup.send(f"⚠️ ส่งรีวิวไม่สำเร็จ: {exc}", ephemeral=True)
 
         class ReviewPickerView(discord.ui.View):
             def __init__(self) -> None:
