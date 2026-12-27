@@ -1468,8 +1468,8 @@ def create_app() -> FastAPI:
         conn = await db.get_db()
         try:
             await conn.execute(
-                """INSERT INTO review_settings (guild_id, review_channel_id, product_channel_ids_json, prefix_emoji, star_emoji, tag_text, panel_title, panel_desc, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO review_settings (guild_id, review_channel_id, product_channel_ids_json, prefix_emoji, star_emoji, tag_text, panel_title, panel_desc, btn_text, btn_emoji, write_btn_emoji, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(guild_id) DO UPDATE SET
                      review_channel_id=excluded.review_channel_id,
                      product_channel_ids_json=excluded.product_channel_ids_json,
@@ -1478,6 +1478,9 @@ def create_app() -> FastAPI:
                      tag_text=excluded.tag_text,
                      panel_title=excluded.panel_title,
                      panel_desc=excluded.panel_desc,
+                     btn_text=excluded.btn_text,
+                     btn_emoji=excluded.btn_emoji,
+                     write_btn_emoji=excluded.write_btn_emoji,
                      updated_at=excluded.updated_at""",
                 (
                     guild_id,
@@ -1488,12 +1491,20 @@ def create_app() -> FastAPI:
                     str(body.get("tag_text") or "").strip(),
                     str(body.get("panel_title") or "⭐ รีวิวสินค้า & บริการ").strip(),
                     str(body.get("panel_desc") or "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!").strip(),
+                    str(body.get("btn_text") or "เขียนรีวิว").strip(),
+                    str(body.get("btn_emoji") or "⭐").strip(),
+                    str(body.get("write_btn_emoji") or "✍️").strip(),
                     now,
                 ),
             )
             await conn.commit()
         finally:
             await conn.close()
+        if bot_instance and bot_instance.is_ready():
+            try:
+                await bot_instance.refresh_review_panel(guild_id)
+            except Exception:
+                pass
         return JSONResponse({"ok": True})
 
     @app.post("/api/guilds/{guild_id}/review/send")
@@ -1503,6 +1514,16 @@ def create_app() -> FastAPI:
         if not bot_instance or not bot_instance.is_ready():
             raise HTTPException(status_code=503, detail="Discord bot is offline")
         ok, msg = await bot_instance.send_review_panel(guild_id, str(body.get("channel_id") or ""))
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return JSONResponse({"ok": True, "message_id": msg})
+
+    @app.post("/api/guilds/{guild_id}/review/refresh")
+    async def api_refresh_review_panel(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        ok, msg = await bot_instance.refresh_review_panel(guild_id)
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return JSONResponse({"ok": True, "message_id": msg})

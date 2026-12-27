@@ -485,25 +485,40 @@
           <input id="rev-tag-text" type="text" placeholder="เช่น @ทีมงาน หรือข้อความ" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
         </div>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div>
-          <label class="text-xs text-zinc-400">อิโมจินำหน้าข้อความ (ใส่ Nitro ได้)</label>
-          <input id="rev-prefix-emoji" type="text" value="✨" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <label class="text-[11px] text-zinc-400">อิโมจินำหน้าข้อความ</label>
+          <input id="rev-prefix-emoji" type="text" value="✨" onfocus="revEmojiTarget='rev-prefix-emoji'" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         </div>
         <div>
-          <label class="text-xs text-zinc-400">อิโมจิดาว (1–5 ดาว, ใส่ Nitro ได้)</label>
-          <input id="rev-star-emoji" type="text" value="⭐" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+          <label class="text-[11px] text-zinc-400">อิโมจิดาว (1–5 ดาว)</label>
+          <input id="rev-star-emoji" type="text" value="⭐" onfocus="revEmojiTarget='rev-star-emoji'" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">อิโมจิปุ่มเปิดรีวิว</label>
+          <input id="rev-btn-emoji" type="text" value="⭐" onfocus="revEmojiTarget='rev-btn-emoji'" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <div>
+          <label class="text-[11px] text-zinc-400">อิโมจิปุ่มพิมพ์ข้อความ</label>
+          <input id="rev-write-emoji" type="text" value="✍️" onfocus="revEmojiTarget='rev-write-emoji'" class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         </div>
       </div>
-      <div id="rev-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
+      <div id="rev-emoji-picker" class="hidden flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
       <div>
-        <label class="text-xs text-zinc-400">เลือกช่อง / ฟอรั่มที่จะให้ลูกค้าเลือกใน "สินค้าที่ซื้อ :" (เลือกได้หลายช่อง)</label>
+        <div class="flex items-center justify-between">
+          <label class="text-xs text-zinc-400">เลือกเฉพาะช่อง / ฟอรั่มที่จะให้ลูกค้าเลือกใน "สินค้าที่ซื้อ :" (ติ๊กเฉพาะช่องสินค้าที่ต้องการ)</label>
+          <button type="button" onclick="document.querySelectorAll('.rev-prod-cb').forEach(c=>c.checked=false)" class="text-xs text-zinc-400 hover:text-white">ล้างทั้งหมด</button>
+        </div>
         <div id="rev-product-channels" class="flex flex-wrap gap-1.5 mt-1.5 max-h-44 overflow-y-auto p-2 rounded-xl bg-[#0D0D0D] border border-[#252525]"></div>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label class="text-xs text-zinc-400">หัวข้อกล่องปุ่มกดรีวิว</label>
           <input id="rev-panel-title" type="text" value="⭐ รีวิวสินค้า &amp; บริการ" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">ข้อความบนปุ่มรีวิว</label>
+          <input id="rev-btn-text" type="text" value="เขียนรีวิว" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
         </div>
         <div>
           <label class="text-xs text-zinc-400">ส่งกล่องปุ่มรีวิวไปห้อง</label>
@@ -514,9 +529,10 @@
         <label class="text-xs text-zinc-400">คำอธิบายกล่องปุ่มกดรีวิว</label>
         <textarea id="rev-panel-desc" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!</textarea>
       </div>
-      <div class="flex gap-2">
-        <button onclick="saveReviewSettings()" class="arshi-btn-secondary flex-1 py-2.5 text-sm">บันทึกการตั้งค่ารีวิว</button>
-        <button onclick="sendReviewPanel()" class="arshi-btn-primary flex-1 py-2.5 text-sm">ส่งกล่องปุ่มรีวิวเข้า Discord</button>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="saveReviewSettings()" class="arshi-btn-secondary flex-1 py-2.5 text-xs">บันทึกการตั้งค่ารีวิว</button>
+        <button onclick="refreshReviewPanel()" class="arshi-btn-secondary flex-1 py-2.5 text-xs">อัปเดตแผงเดิมบน Discord</button>
+        <button onclick="sendReviewPanel()" class="arshi-btn-primary w-full py-2.5 text-xs">ส่งกล่องปุ่มรีวิวเข้า Discord (ส่งข้อความใหม่)</button>
       </div>
     </div>
     <div class="lg:col-span-5 arshi-card p-5 space-y-3">
@@ -1448,6 +1464,7 @@ async function delAutoMessage(id) {
   loadAutoMessages();
 }
 
+let revEmojiTarget = 'rev-prefix-emoji';
 async function loadReview() {
   const res = await fetch(`/api/guilds/${GID}/review`);
   if (!res.ok) return;
@@ -1456,6 +1473,9 @@ async function loadReview() {
   if (s.review_channel_id) document.getElementById("rev-channel").value = s.review_channel_id;
   document.getElementById("rev-prefix-emoji").value = s.prefix_emoji || "✨";
   document.getElementById("rev-star-emoji").value = s.star_emoji || "⭐";
+  document.getElementById("rev-btn-emoji").value = s.btn_emoji || "⭐";
+  document.getElementById("rev-write-emoji").value = s.write_btn_emoji || "✍️";
+  document.getElementById("rev-btn-text").value = s.btn_text || "เขียนรีวิว";
   document.getElementById("rev-tag-text").value = s.tag_text || "";
   document.getElementById("rev-panel-title").value = s.panel_title || "⭐ รีวิวสินค้า & บริการ";
   document.getElementById("rev-panel-desc").value = s.panel_desc || "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!";
@@ -1473,6 +1493,9 @@ async function saveReviewSettings() {
       product_channel_ids: prodIds,
       prefix_emoji: document.getElementById("rev-prefix-emoji").value,
       star_emoji: document.getElementById("rev-star-emoji").value,
+      btn_emoji: document.getElementById("rev-btn-emoji").value,
+      write_btn_emoji: document.getElementById("rev-write-emoji").value,
+      btn_text: document.getElementById("rev-btn-text").value,
       tag_text: document.getElementById("rev-tag-text").value,
       panel_title: document.getElementById("rev-panel-title").value,
       panel_desc: document.getElementById("rev-panel-desc").value,
@@ -1480,6 +1503,14 @@ async function saveReviewSettings() {
   });
   if (res.ok) showToast("บันทึกการตั้งค่ารีวิวเรียบร้อยแล้ว!");
   else showToast("บันทึกการตั้งค่ารีวิวไม่สำเร็จ", false);
+}
+
+async function refreshReviewPanel() {
+  await saveReviewSettings();
+  const res = await fetch(`/api/guilds/${GID}/review/refresh`, {method: "POST"});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "อัปเดตแผงเดิมไม่สำเร็จ", false);
+  showToast("อัปเดตแผงรีวิวเดิมบน Discord เรียบร้อย!");
 }
 
 async function sendReviewPanel() {
@@ -1660,8 +1691,8 @@ async function initDashboard() {
   const revEp = document.getElementById("rev-emoji-picker");
   if (revEp && emojis.length) {
     revEp.classList.remove("hidden");
-    revEp.innerHTML = emojis.map(e => `
-      <button type="button" onclick="document.getElementById('rev-prefix-emoji').value='${e.tag}'" title="ใส่หน้าข้อความ: ${e.name}" class="p-1 rounded hover:bg-[#1E1E1E]">
+    revEp.innerHTML = '<span class="text-[10px] text-zinc-400 mr-1">คลิกช่องอิโมจิด้านบนแล้วจิ้มเลือก:</span>' + emojis.map(e => `
+      <button type="button" onclick="const t=document.getElementById(revEmojiTarget);if(t)t.value='${e.tag}'" title=":${e.name}:" class="p-1 rounded hover:bg-[#1E1E1E]">
         <img src="${e.url}" alt="${e.name}" class="w-5 h-5 object-contain">
       </button>
     `).join("");

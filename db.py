@@ -311,6 +311,11 @@ async def init_db() -> None:
                     tag_text TEXT DEFAULT '',
                     panel_title TEXT DEFAULT '⭐ รีวิวสินค้า & บริการ',
                     panel_desc TEXT DEFAULT 'กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!',
+                    panel_channel_id TEXT DEFAULT '',
+                    panel_message_id TEXT DEFAULT '',
+                    btn_text TEXT DEFAULT 'เขียนรีวิว',
+                    btn_emoji TEXT DEFAULT '⭐',
+                    write_btn_emoji TEXT DEFAULT '✍️',
                     updated_at INTEGER DEFAULT 0
                 )""",
                 """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
@@ -323,6 +328,11 @@ async def init_db() -> None:
                 """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS old_price TEXT DEFAULT ''""",
                 """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS normal_price TEXT DEFAULT ''""",
                 """ALTER TABLE share_rooms ADD COLUMN IF NOT EXISTS banner_url TEXT DEFAULT ''""",
+                """ALTER TABLE review_settings ADD COLUMN IF NOT EXISTS panel_channel_id TEXT DEFAULT ''""",
+                """ALTER TABLE review_settings ADD COLUMN IF NOT EXISTS panel_message_id TEXT DEFAULT ''""",
+                """ALTER TABLE review_settings ADD COLUMN IF NOT EXISTS btn_text TEXT DEFAULT 'เขียนรีวิว'""",
+                """ALTER TABLE review_settings ADD COLUMN IF NOT EXISTS btn_emoji TEXT DEFAULT '⭐'""",
+                """ALTER TABLE review_settings ADD COLUMN IF NOT EXISTS write_btn_emoji TEXT DEFAULT '✍️'""",
             ]
             for st in stmts:
                 await conn.execute(st)
@@ -575,6 +585,11 @@ async def init_db() -> None:
                 tag_text TEXT DEFAULT '',
                 panel_title TEXT DEFAULT '⭐ รีวิวสินค้า & บริการ',
                 panel_desc TEXT DEFAULT 'กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!',
+                panel_channel_id TEXT DEFAULT '',
+                panel_message_id TEXT DEFAULT '',
+                btn_text TEXT DEFAULT 'เขียนรีวิว',
+                btn_emoji TEXT DEFAULT '⭐',
+                write_btn_emoji TEXT DEFAULT '✍️',
                 updated_at INTEGER DEFAULT 0,
                 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
             );
@@ -589,6 +604,11 @@ async def init_db() -> None:
             "ALTER TABLE auto_replies ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",
             "ALTER TABLE share_settings ADD COLUMN panel_message_id TEXT DEFAULT ''",
+            "ALTER TABLE review_settings ADD COLUMN panel_channel_id TEXT DEFAULT ''",
+            "ALTER TABLE review_settings ADD COLUMN panel_message_id TEXT DEFAULT ''",
+            "ALTER TABLE review_settings ADD COLUMN btn_text TEXT DEFAULT 'เขียนรีวิว'",
+            "ALTER TABLE review_settings ADD COLUMN btn_emoji TEXT DEFAULT '⭐'",
+            "ALTER TABLE review_settings ADD COLUMN write_btn_emoji TEXT DEFAULT '✍️'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_emoji TEXT DEFAULT '🤝'",
             "ALTER TABLE share_settings ADD COLUMN btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่'",
