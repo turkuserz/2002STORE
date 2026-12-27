@@ -438,9 +438,10 @@
         <input id="sh-footer" type="text" value="Powered by 2002store" placeholder="ข้อความ Footer" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         <input id="sh-footer-icon" type="text" placeholder="ลิงก์ไอคอน Footer" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button onclick="saveShareSettings()" class="arshi-btn-secondary flex-1 py-2.5 text-xs">บันทึกการตั้งค่า</button>
-        <button onclick="sendSharePanel()" class="arshi-btn-primary flex-1 py-2.5 text-xs">ส่งแผงหาหารเข้า Discord</button>
+        <button onclick="refreshSharePanel()" class="arshi-btn-secondary flex-1 py-2.5 text-xs">อัปเดตแผงเดิมบน Discord</button>
+        <button onclick="sendSharePanel()" class="arshi-btn-primary w-full py-2.5 text-xs">ส่งแผงหาหารเข้า Discord (ส่งข้อความใหม่)</button>
       </div>
     </div>
 
@@ -1352,6 +1353,14 @@ async function importBackup(input) {
 async function delShareItem(id) {
   await fetch(`/api/guilds/${GID}/share/items/${id}`, {method: "DELETE"});
   loadShare();
+}
+
+async function refreshSharePanel() {
+  await saveShareSettings();
+  const res = await fetch(`/api/guilds/${GID}/share/refresh`, {method: "POST"});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "อัปเดตแผงเดิมไม่สำเร็จ", false);
+  showToast("อัปเดตข้อความแผงหาหารบน Discord เรียบร้อย!");
 }
 
 async function sendSharePanel() {

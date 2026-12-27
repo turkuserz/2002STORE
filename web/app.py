@@ -1339,6 +1339,11 @@ def create_app() -> FastAPI:
             await conn.commit()
         finally:
             await conn.close()
+        if bot_instance and bot_instance.is_ready():
+            try:
+                await bot_instance.refresh_share_panel(guild_id)
+            except Exception:
+                pass
         return JSONResponse({"ok": True})
 
     @app.post("/api/guilds/{guild_id}/share/items")
@@ -1381,6 +1386,11 @@ def create_app() -> FastAPI:
             await conn.commit()
         finally:
             await conn.close()
+        if bot_instance and bot_instance.is_ready():
+            try:
+                await bot_instance.refresh_share_panel(guild_id)
+            except Exception:
+                pass
         return JSONResponse({"ok": True})
 
     @app.delete("/api/guilds/{guild_id}/share/items/{item_id}")
@@ -1392,6 +1402,11 @@ def create_app() -> FastAPI:
             await conn.commit()
         finally:
             await conn.close()
+        if bot_instance and bot_instance.is_ready():
+            try:
+                await bot_instance.refresh_share_panel(guild_id)
+            except Exception:
+                pass
         return JSONResponse({"ok": True})
 
     @app.post("/api/guilds/{guild_id}/share/upload")
@@ -1419,6 +1434,16 @@ def create_app() -> FastAPI:
         if not bot_instance or not bot_instance.is_ready():
             raise HTTPException(status_code=503, detail="Discord bot is offline")
         ok, msg = await bot_instance.send_share_panel(guild_id, str(body.get("channel_id", "")))
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return JSONResponse({"ok": True, "message_id": msg})
+
+    @app.post("/api/guilds/{guild_id}/share/refresh")
+    async def api_refresh_share_panel(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        ok, msg = await bot_instance.refresh_share_panel(guild_id)
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return JSONResponse({"ok": True, "message_id": msg})

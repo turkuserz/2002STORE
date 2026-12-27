@@ -1048,13 +1048,7 @@ class Store2002Bot(commands.Bot):
         ))
         return view
 
-    async def send_share_panel(self, guild_id: str, channel_id: str) -> tuple[bool, str]:
-        if not channel_id.isdigit():
-            return False, "Invalid channel ID"
-        ch = self.get_channel(int(channel_id))
-        if not isinstance(ch, discord.TextChannel):
-            return False, "Bot cannot find that text channel"
-
+    async def _build_share_main_payload(self, guild_id: str, fallback_mention: str = "") -> tuple[discord.Embed, discord.ui.View, dict[str, Any]]:
         conn = await db.get_db()
         try:
             cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (guild_id,))
@@ -1072,7 +1066,7 @@ class Store2002Bot(commands.Bot):
             for it in items
         ) or "ยังไม่มีรายการหาร"
 
-        waiting_ch_ref = f"<#{settings['waiting_channel_id']}>" if settings.get("waiting_channel_id") else ch.mention
+        waiting_ch_ref = f"<#{settings['waiting_channel_id']}>" if settings.get("waiting_channel_id") else fallback_mention
         desc = (
             f"{settings.get('panel_title') or '↷︰ หาหารเซ็ตติ้ง ₊˚⊹'}\n"
             f"{settings.get('panel_desc') or '┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร'}\n\n"
@@ -1099,8 +1093,42 @@ class Store2002Bot(commands.Bot):
             style=discord.ButtonStyle.secondary,
             custom_id=f"2002_share_waiting:{guild_id}",
         ))
+        return embed, view, settings
+
+    async def send_share_panel(self, guild_id: str, channel_id: str) -> tuple[bool, str]:
+        if not channel_id.isdigit():
+            return False, "Invalid channel ID"
+        ch = self.get_channel(int(channel_id)) or await self.fetch_channel(int(channel_id))
+        if not hasattr(ch, "send"):
+            return False, "Bot cannot find that text channel"
+        embed, view, _ = await self._build_share_main_payload(guild_id, getattr(ch, "mention", ""))
         msg = await ch.send(embed=embed, view=view)
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO share_settings (guild_id, panel_channel_id, panel_message_id)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT(guild_id) DO UPDATE SET panel_channel_id=excluded.panel_channel_id, panel_message_id=excluded.panel_message_id""",
+                (guild_id, str(channel_id), str(msg.id)),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
         return True, str(msg.id)
+
+    async def refresh_share_panel(self, guild_id: str) -> tuple[bool, str]:
+        embed, view, settings = await self._build_share_main_payload(guild_id)
+        ch_id = str(settings.get("panel_channel_id") or "")
+        msg_id = str(settings.get("panel_message_id") or "")
+        if not ch_id.isdigit() or not msg_id.isdigit():
+            return False, "ยังไม่มีแผงที่ส่งไว้ใน Discord (กรุณากดส่งแผงเข้าห้องก่อน 1 ครั้ง)"
+        try:
+            ch = self.get_channel(int(ch_id)) or await self.fetch_channel(int(ch_id))
+            target_msg = await ch.fetch_message(int(msg_id))
+            await target_msg.edit(embed=embed, view=view)
+            return True, msg_id
+        except Exception as exc:
+            return False, str(exc)
 
     async def handle_share_open(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
@@ -1544,3 +1572,104 @@ class Store2002Bot(commands.Bot):
                 {"value": value},
             )
             await interaction.followup.send(f"{'✅' if ok else '⚠️'} FiveM `{action}` -> `{target_player}`: {res}", ephemeral=True)
+
+        @bot.tree.command(name="share_add", description="เพิ่มรายการหารใหม่และอัปเดตแผงทันที")
+        @app_commands.checks.has_permissions(administrator=True)
+        async def cmd_share_add(interaction: discord.Interaction, name: str, slots: int, price: str) -> None:
+            if not interaction.guild:
+                return
+            gid = str(interaction.guild_id)
+            conn = await db.get_db()
+            try:
+                await conn.execute(
+                    "INSERT INTO share_items (guild_id, name, slots, price, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (gid, name.strip(), max(2, slots), str(price).strip(), int(time.time())),
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            ok, info = await bot.refresh_share_panel(gid)
+            await interaction.response.send_message(f"✅ เพิ่มรายการ **{name}** (หาร {max(2, slots)} คน · ฿{price}/คน) แล้ว" + (" และอัปเดตแผงบน Discord เรียบร้อย!" if ok else f" ({info})"), ephemeral=True)
+
+        @bot.tree.command(name="share_edit", description="แก้ไขรายการหารเดิมและอัปเดตแผงทันที")
+        @app_commands.checks.has_permissions(administrator=True)
+        async def cmd_share_edit(interaction: discord.Interaction, old_name: str, new_name: str, slots: int, price: str) -> None:
+            if not interaction.guild:
+                return
+            gid = str(interaction.guild_id)
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute(
+                    "SELECT id FROM share_items WHERE guild_id = ? AND lower(name) = lower(?)",
+                    (gid, old_name.strip()),
+                )
+                row = await cur.fetchone()
+                if not row:
+                    await interaction.response.send_message(f"❌ ไม่พบรายการ `{old_name}`", ephemeral=True)
+                    return
+                await conn.execute(
+                    "UPDATE share_items SET name = ?, slots = ?, price = ? WHERE id = ? AND guild_id = ?",
+                    (new_name.strip(), max(2, slots), str(price).strip(), row["id"], gid),
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            ok, info = await bot.refresh_share_panel(gid)
+            await interaction.response.send_message(f"✅ แก้ไข `{old_name}` -> **{new_name}** (หาร {max(2, slots)} คน · ฿{price}/คน) แล้ว" + (" และอัปเดตแผงบน Discord เรียบร้อย!" if ok else f" ({info})"), ephemeral=True)
+
+        @bot.tree.command(name="share_del", description="ลบรายการหารและอัปเดตแผงทันที")
+        @app_commands.checks.has_permissions(administrator=True)
+        async def cmd_share_del(interaction: discord.Interaction, name: str) -> None:
+            if not interaction.guild:
+                return
+            gid = str(interaction.guild_id)
+            conn = await db.get_db()
+            try:
+                await conn.execute(
+                    "DELETE FROM share_items WHERE guild_id = ? AND lower(name) = lower(?)",
+                    (gid, name.strip()),
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            ok, info = await bot.refresh_share_panel(gid)
+            await interaction.response.send_message(f"🗑️ ลบรายการ **{name}** แล้ว" + (" และอัปเดตแผงบน Discord เรียบร้อย!" if ok else f" ({info})"), ephemeral=True)
+
+        @bot.tree.command(name="share_text", description="แก้ไขหัวข้อ/ข้อความ/แบนเนอร์/Footer ของแผงหาหารบน Discord")
+        @app_commands.checks.has_permissions(administrator=True)
+        async def cmd_share_text(
+            interaction: discord.Interaction,
+            title: str = "",
+            desc: str = "",
+            banner_url: str = "",
+            footer: str = "",
+        ) -> None:
+            if not interaction.guild:
+                return
+            gid = str(interaction.guild_id)
+            conn = await db.get_db()
+            try:
+                cur = await conn.execute("SELECT * FROM share_settings WHERE guild_id = ?", (gid,))
+                s_row = await cur.fetchone()
+                cur_s = dict(s_row) if s_row else {}
+                await conn.execute(
+                    """INSERT INTO share_settings (guild_id, panel_title, panel_desc, banner_url, footer_text)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(guild_id) DO UPDATE SET
+                         panel_title=excluded.panel_title,
+                         panel_desc=excluded.panel_desc,
+                         banner_url=excluded.banner_url,
+                         footer_text=excluded.footer_text""",
+                    (
+                        gid,
+                        title if title else (cur_s.get("panel_title") or "↷﹕หาหารเซ็ตติ้ง ₊˚⊹"),
+                        desc.replace("\\n", "\n") if desc else (cur_s.get("panel_desc") or "┆ กดปุ่มด้านล่างเพื่อเปิดหรือเข้าร่วมหาร"),
+                        banner_url if banner_url else (cur_s.get("banner_url") or ""),
+                        footer if footer else (cur_s.get("footer_text") or "Powered by 2002store"),
+                    ),
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            ok, info = await bot.refresh_share_panel(gid)
+            await interaction.response.send_message("✅ อัปเดตข้อความแผงหาหารแล้ว" + (" และแก้ไขบน Discord เรียบร้อย!" if ok else f" ({info})"), ephemeral=True)

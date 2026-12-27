@@ -260,7 +260,8 @@ async def init_db() -> None:
                     welcome_message TEXT DEFAULT 'สวัสดี {users} ห้องหาร **{item}** ({slots} คน · ฿{price}/คน) ครบคนแล้ว ทีมงานจะเข้ามาดูแลต่อครับ!',
                     banner_url TEXT DEFAULT '',
                     footer_text TEXT DEFAULT 'Powered by 2002store',
-                    footer_icon_url TEXT DEFAULT ''
+                    footer_icon_url TEXT DEFAULT '',
+                    panel_message_id TEXT DEFAULT ''
                 )""",
                 """CREATE TABLE IF NOT EXISTS share_items (
                     id SERIAL PRIMARY KEY,
@@ -304,6 +305,7 @@ async def init_db() -> None:
                 """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_replies ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_messages ADD COLUMN IF NOT EXISTS last_message_id TEXT DEFAULT ''""",
+                """ALTER TABLE share_settings ADD COLUMN IF NOT EXISTS panel_message_id TEXT DEFAULT ''""",
                 """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS old_price TEXT DEFAULT ''""",
                 """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS normal_price TEXT DEFAULT ''""",
                 """ALTER TABLE share_items ADD COLUMN IF NOT EXISTS banner_url TEXT DEFAULT ''""",
@@ -563,6 +565,7 @@ async def init_db() -> None:
             "ALTER TABLE tags ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE auto_replies ADD COLUMN media_url TEXT DEFAULT ''",
             "ALTER TABLE share_settings ADD COLUMN panel_color TEXT DEFAULT '#18181b'",
+            "ALTER TABLE share_settings ADD COLUMN panel_message_id TEXT DEFAULT ''",
             "ALTER TABLE share_settings ADD COLUMN btn_join_text TEXT DEFAULT 'หาหาร / เข้าร่วม'",
             "ALTER TABLE share_settings ADD COLUMN btn_join_emoji TEXT DEFAULT '🤝'",
             "ALTER TABLE share_settings ADD COLUMN btn_waiting_text TEXT DEFAULT 'ห้องที่รออยู่'",
