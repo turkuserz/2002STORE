@@ -448,10 +448,22 @@
       <h3 class="text-base font-bold text-white">รายการหาร (กดเลือกตอนเปิดห้อง)</h3>
       <input type="hidden" id="sh-item-id">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-        <input id="sh-item-name" type="text" placeholder="ชื่อรายการ (เช่น ASPAS PRIME)" class="sm:col-span-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-item-name" type="text" placeholder="ชื่อรายการ (เช่น Namphuprime X Toolbox)" class="sm:col-span-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
         <input id="sh-item-slots" type="number" min="2" value="2" placeholder="จำนวนคน" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
-        <input id="sh-item-price" type="text" placeholder="ราคา/คน (เช่น 249)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-item-price" type="text" placeholder="ราคาหาร/คน (เช่น 259)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <input id="sh-item-old-price" type="text" placeholder="ราคาเดิม (เช่น 299)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="sh-item-normal-price" type="text" placeholder="ราคาปกติ (เช่น 489)" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <div class="sm:col-span-2 flex gap-2">
+          <input id="sh-item-banner" type="text" placeholder="ลิงก์รูป/GIF (https://...)" oninput="updateShareBannerPreview()" class="flex-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <label class="arshi-btn-secondary px-3 py-2 text-xs cursor-pointer whitespace-nowrap flex items-center">
+            อัปโหลดรูป/GIF
+            <input type="file" id="sh-item-banner-file" accept=".png,.jpg,.jpeg,.gif,.webp" onchange="uploadShareBanner(this, 'sh-item-banner')" class="hidden">
+          </label>
+        </div>
+      </div>
+      <img id="sh-item-banner-preview" class="hidden w-full max-h-36 object-cover rounded-xl border border-zinc-800" alt="Banner preview">
       <button onclick="addShareItem()" class="arshi-btn-primary w-full py-2 text-xs">บันทึก / เพิ่มรายการหาร</button>
       <div id="sh-items-list" class="space-y-2"></div>
     </div>
@@ -1199,9 +1211,16 @@ async function loadShare() {
   document.querySelectorAll(".sh-admin-cb").forEach(cb => { cb.checked = adminSet.has(cb.value); });
 
   document.getElementById("sh-items-list").innerHTML = d.items.length ? d.items.map(it => `
-    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs">
-      <div><strong class="text-white">${it.name}</strong> <span class="text-zinc-400 ml-2">หาร ${it.slots} คน · ฿${it.price}/คน</span></div>
-      <div class="flex gap-2">
+    <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        ${it.banner_url ? `<img src="${it.banner_url}" class="w-10 h-10 rounded-lg object-cover border border-zinc-700 flex-shrink-0" alt="">` : ''}
+        <div class="min-w-0">
+          <strong class="text-white">${it.name}</strong>
+          <span class="text-zinc-400 ml-2">หาร ${it.slots} คน · ฿${it.price}/คน</span>
+          ${it.old_price ? `<span class="text-zinc-500 ml-1 line-through">฿${it.old_price}</span>` : ''}
+        </div>
+      </div>
+      <div class="flex gap-2 flex-shrink-0">
         <button onclick='editShareItem(${JSON.stringify(it)})' class="text-zinc-200 hover:text-white">แก้ไข</button>
         <button onclick="delShareItem(${it.id})" class="text-rose-400">ลบ</button>
       </div>
@@ -1209,11 +1228,40 @@ async function loadShare() {
   `).join("") : '<div class="text-xs text-zinc-500">ยังไม่มีรายการหาร</div>';
 }
 
+function updateShareBannerPreview() {
+  const url = (document.getElementById("sh-item-banner").value || "").trim();
+  const img = document.getElementById("sh-item-banner-preview");
+  if (url) {
+    img.src = url;
+    img.classList.remove("hidden");
+  } else {
+    img.classList.add("hidden");
+  }
+}
+
+async function uploadShareBanner(inputEl, targetInputId) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  showToast("กำลังอัปโหลดรูป/GIF...");
+  const res = await fetch(`/api/guilds/${GID}/share/upload`, { method: "POST", body: fd });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return showToast(data.detail || "อัปโหลดไม่สำเร็จ", false);
+  document.getElementById(targetInputId).value = data.url;
+  updateShareBannerPreview();
+  showToast("อัปโหลดรูป/GIF สำเร็จ!");
+}
+
 function editShareItem(it) {
   document.getElementById("sh-item-id").value = it.id;
   document.getElementById("sh-item-name").value = it.name;
   document.getElementById("sh-item-slots").value = it.slots;
   document.getElementById("sh-item-price").value = it.price;
+  document.getElementById("sh-item-old-price").value = it.old_price || "";
+  document.getElementById("sh-item-normal-price").value = it.normal_price || "";
+  document.getElementById("sh-item-banner").value = it.banner_url || "";
+  updateShareBannerPreview();
 }
 
 async function saveShareSettings() {
@@ -1256,10 +1304,17 @@ async function addShareItem() {
       name,
       slots: Number(document.getElementById("sh-item-slots").value) || 2,
       price: document.getElementById("sh-item-price").value.trim() || "0",
+      old_price: document.getElementById("sh-item-old-price").value.trim(),
+      normal_price: document.getElementById("sh-item-normal-price").value.trim(),
+      banner_url: document.getElementById("sh-item-banner").value.trim(),
     })
   });
   document.getElementById("sh-item-id").value = "";
   document.getElementById("sh-item-name").value = "";
+  document.getElementById("sh-item-old-price").value = "";
+  document.getElementById("sh-item-normal-price").value = "";
+  document.getElementById("sh-item-banner").value = "";
+  updateShareBannerPreview();
   loadShare();
 }
 

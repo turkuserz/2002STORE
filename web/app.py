@@ -1350,13 +1350,33 @@ def create_app() -> FastAPI:
         try:
             if item_id:
                 await conn.execute(
-                    "UPDATE share_items SET name=?, slots=?, price=?, description=? WHERE id=? AND guild_id=?",
-                    (body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), item_id, guild_id),
+                    "UPDATE share_items SET name=?, slots=?, price=?, old_price=?, normal_price=?, banner_url=?, description=? WHERE id=? AND guild_id=?",
+                    (
+                        body["name"],
+                        int(body.get("slots") or 2),
+                        str(body.get("price") or "0"),
+                        str(body.get("old_price") or ""),
+                        str(body.get("normal_price") or ""),
+                        str(body.get("banner_url") or ""),
+                        body.get("description", ""),
+                        item_id,
+                        guild_id,
+                    ),
                 )
             else:
                 await conn.execute(
-                    "INSERT INTO share_items (guild_id, name, slots, price, description, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (guild_id, body["name"], int(body.get("slots") or 2), str(body.get("price") or "0"), body.get("description", ""), int(time.time())),
+                    "INSERT INTO share_items (guild_id, name, slots, price, old_price, normal_price, banner_url, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        guild_id,
+                        body["name"],
+                        int(body.get("slots") or 2),
+                        str(body.get("price") or "0"),
+                        str(body.get("old_price") or ""),
+                        str(body.get("normal_price") or ""),
+                        str(body.get("banner_url") or ""),
+                        body.get("description", ""),
+                        int(time.time()),
+                    ),
                 )
             await conn.commit()
         finally:
@@ -1373,6 +1393,24 @@ def create_app() -> FastAPI:
         finally:
             await conn.close()
         return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/share/upload")
+    async def api_upload_share_media(request: Request, guild_id: str, file: UploadFile = File(...)) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+            raise HTTPException(status_code=400, detail="รองรับเฉพาะไฟล์ .png, .jpg, .gif, .webp")
+        data = await file.read()
+        if len(data) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="ไฟล์ใหญ่เกิน 15MB")
+        upload_dir = WEB_DIR / "static" / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = f"share_{guild_id}_{int(time.time())}_{secrets.token_hex(4)}{ext}"
+        (upload_dir / safe_name).write_bytes(data)
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+        url = f"{proto}://{host}/static/uploads/{safe_name}"
+        return JSONResponse({"ok": True, "url": url, "filename": file.filename})
 
     @app.post("/api/guilds/{guild_id}/share/send")
     async def api_send_share_panel(request: Request, guild_id: str) -> JSONResponse:
