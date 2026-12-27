@@ -1172,7 +1172,7 @@ class Store2002Bot(commands.Bot):
 
         def _get_state(uid: int) -> dict[str, Any]:
             if uid not in user_states:
-                user_states[uid] = {"stars": 5, "product_ch_id": product_opts[0].value}
+                user_states[uid] = {"stars": 5, "product_ch_id": None}
             return user_states[uid]
 
         class ReviewTextModal(discord.ui.Modal, title="เขียนข้อความรีวิว"):
@@ -1240,13 +1240,14 @@ class Store2002Bot(commands.Bot):
                 prod_sel.callback = self._on_prod
                 self.add_item(prod_sel)
 
-                write_btn = discord.ui.Button(
-                    label="พิมพ์ข้อความรีวิว",
+                self.write_btn = discord.ui.Button(
+                    label="พิมพ์ข้อความรีวิว (เลือกสินค้าก่อน)",
                     emoji=_parse_emoji(cfg.get("write_btn_emoji") or "✍️"),
                     style=discord.ButtonStyle.primary,
+                    disabled=True,
                 )
-                write_btn.callback = self._on_write
-                self.add_item(write_btn)
+                self.write_btn.callback = self._on_write
+                self.add_item(self.write_btn)
 
             async def _on_star(self, sel_inter: discord.Interaction) -> None:
                 _get_state(sel_inter.user.id)["stars"] = int(sel_inter.data["values"][0])
@@ -1254,9 +1255,15 @@ class Store2002Bot(commands.Bot):
 
             async def _on_prod(self, sel_inter: discord.Interaction) -> None:
                 _get_state(sel_inter.user.id)["product_ch_id"] = str(sel_inter.data["values"][0])
-                await sel_inter.response.defer()
+                self.write_btn.disabled = False
+                self.write_btn.label = "พิมพ์ข้อความรีวิว"
+                await sel_inter.response.edit_message(view=self)
 
             async def _on_write(self, btn_inter: discord.Interaction) -> None:
+                st = _get_state(btn_inter.user.id)
+                if not st.get("product_ch_id"):
+                    await btn_inter.response.send_message("⚠️ กรุณาเลือก **สินค้าที่ซื้อ** ด้านบนก่อนพิมพ์ข้อความรีวิวครับ!", ephemeral=True)
+                    return
                 await btn_inter.response.send_modal(ReviewTextModal())
 
         return ReviewPickerView(), None
