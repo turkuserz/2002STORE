@@ -294,6 +294,9 @@ class Store2002Bot(commands.Bot):
             if cid.startswith("2002_share_open:"):
                 await self.handle_share_open(interaction)
                 return
+            if cid.startswith("2002_review_open:"):
+                await self.handle_review_open(interaction)
+                return
             if cid.startswith("2002_share_waiting:"):
                 await self.handle_share_waiting(interaction)
                 return
@@ -550,6 +553,13 @@ class Store2002Bot(commands.Bot):
                         break
         finally:
             await conn.close()
+
+        if (message.content or "").strip().lower() in ("!review", "! review"):
+            try:
+                await self.send_review_prompt_to_channel(str(message.guild.id), message.channel)
+            except Exception:
+                pass
+            return
 
         await self.process_commands(message)
 
@@ -1130,6 +1140,162 @@ class Store2002Bot(commands.Bot):
         except Exception as exc:
             return False, str(exc)
 
+    async def send_review_prompt_to_channel(self, guild_id: str, ch: Any) -> discord.Message:
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM review_settings WHERE guild_id = ?", (guild_id,))
+            r_row = await cur.fetchone()
+            cfg = dict(r_row) if r_row else {}
+        finally:
+            await conn.close()
+        embed = discord.Embed(
+            title=cfg.get("panel_title") or "⭐ รีวิวสินค้า & บริการ",
+            description=cfg.get("panel_desc") or "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!",
+            color=0xE5E5E5,
+        )
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(
+            label="เขียนรีวิว",
+            emoji="⭐",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"2002_review_open:{guild_id}",
+        ))
+        return await ch.send(embed=embed, view=view)
+
+    async def send_review_panel(self, guild_id: str, channel_id: str) -> tuple[bool, str]:
+        if not channel_id.isdigit():
+            return False, "Invalid channel ID"
+        ch = self.get_channel(int(channel_id)) or await self.fetch_channel(int(channel_id))
+        if not hasattr(ch, "send"):
+            return False, "Bot cannot find that channel"
+        msg = await self.send_review_prompt_to_channel(guild_id, ch)
+        return True, str(msg.id)
+
+    async def handle_review_open(self, interaction: discord.Interaction) -> None:
+        if not interaction.guild:
+            return
+        gid = str(interaction.guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM review_settings WHERE guild_id = ?", (gid,))
+            r_row = await cur.fetchone()
+            cfg = dict(r_row) if r_row else {}
+        finally:
+            await conn.close()
+
+        raw_ids = json.loads(cfg.get("product_channel_ids_json") or "[]")
+        product_opts: list[discord.SelectOption] = []
+        for cid in raw_ids[:25]:
+            if not str(cid).isdigit():
+                continue
+            ch = interaction.guild.get_channel(int(cid))
+            if ch is None:
+                try:
+                    ch = await interaction.guild.fetch_channel(int(cid))
+                except Exception:
+                    ch = None
+            if ch is not None:
+                prefix = "💬 " if isinstance(ch, discord.ForumChannel) else "# "
+                product_opts.append(discord.SelectOption(label=f"{prefix}{ch.name}"[:100], value=str(ch.id)))
+
+        if not product_opts:
+            for fc in list(getattr(interaction.guild, "forums", []))[:15]:
+                product_opts.append(discord.SelectOption(label=f"💬 {fc.name}"[:100], value=str(fc.id)))
+            for tc in interaction.guild.text_channels[: max(0, 25 - len(product_opts))]:
+                product_opts.append(discord.SelectOption(label=f"# {tc.name}"[:100], value=str(tc.id)))
+
+        if not product_opts:
+            await interaction.response.send_message("❌ ยังไม่มีช่องสินค้าหรือฟอรั่มให้เลือก กรุณาตั้งค่าในหน้าเว็บก่อนครับ", ephemeral=True)
+            return
+
+        bot_ref = self
+        state_box = {"stars": 5, "product_ch_id": product_opts[0].value}
+
+        class ReviewTextModal(discord.ui.Modal, title="เขียนข้อความรีวิว"):
+            review_msg = discord.ui.TextInput(
+                label="ข้อความรีวิวของคุณ",
+                placeholder="เช่น ลั่นๆเลย ส่งไว บริการดีมากครับ",
+                style=discord.TextStyle.paragraph,
+                required=True,
+                max_length=500,
+            )
+
+            async def on_submit(self, modal_inter: discord.Interaction) -> None:
+                stars = state_box["stars"]
+                prod_id = state_box["product_ch_id"]
+                prefix_em = (cfg.get("prefix_emoji") or "✨").strip()
+                star_em = (cfg.get("star_emoji") or "⭐").strip()
+                stars_line = (star_em * stars) if len(star_em) <= 4 else (" ".join([star_em] * stars))
+                tag_txt = (cfg.get("tag_text") or "").strip()
+
+                lines = [
+                    f"• {prefix_em} **`{self.review_msg.value.strip()}`**",
+                    f"{stars_line} ({stars}/5) • รีวิวโดย {modal_inter.user.mention}",
+                    f"สินค้าที่ซื้อ : <#{prod_id}>",
+                ]
+                if tag_txt:
+                    lines.append(f"Tags : {tag_txt}")
+                out_text = "\n".join(lines)
+
+                target_ch_id = str(cfg.get("review_channel_id") or "").strip()
+                dest_ch = None
+                if target_ch_id.isdigit():
+                    dest_ch = bot_ref.get_channel(int(target_ch_id))
+                    if dest_ch is None:
+                        try:
+                            dest_ch = await bot_ref.fetch_channel(int(target_ch_id))
+                        except Exception:
+                            dest_ch = None
+                if dest_ch is None or not hasattr(dest_ch, "send"):
+                    dest_ch = modal_inter.channel
+
+                await dest_ch.send(out_text)
+                await modal_inter.response.send_message(f"✅ ส่งรีวิวของคุณเรียบร้อยแล้วที่ {dest_ch.mention}!", ephemeral=True)
+
+        class ReviewPickerView(discord.ui.View):
+            def __init__(self) -> None:
+                super().__init__(timeout=180)
+                star_sel = discord.ui.Select(
+                    placeholder="เลือกคะแนนดาว (ค่าเริ่มต้น 5/5)",
+                    options=[
+                        discord.SelectOption(label="⭐⭐⭐⭐⭐ (5/5) ดีมาก", value="5", default=True),
+                        discord.SelectOption(label="⭐⭐⭐⭐ (4/5) ดี", value="4"),
+                        discord.SelectOption(label="⭐⭐⭐ (3/5) ปานกลาง", value="3"),
+                        discord.SelectOption(label="⭐⭐ (2/5) พอใช้", value="2"),
+                        discord.SelectOption(label="⭐ (1/5) ควรปรับปรุง", value="1"),
+                    ],
+                )
+                star_sel.callback = self._on_star
+                self.add_item(star_sel)
+
+                prod_sel = discord.ui.Select(
+                    placeholder="เลือกสินค้าที่ซื้อ (ช่อง / ฟอรั่ม)",
+                    options=product_opts[:25],
+                )
+                prod_sel.callback = self._on_prod
+                self.add_item(prod_sel)
+
+                write_btn = discord.ui.Button(label="พิมพ์ข้อความรีวิว", emoji="✍️", style=discord.ButtonStyle.primary)
+                write_btn.callback = self._on_write
+                self.add_item(write_btn)
+
+            async def _on_star(self, sel_inter: discord.Interaction) -> None:
+                state_box["stars"] = int(sel_inter.data["values"][0])
+                await sel_inter.response.defer()
+
+            async def _on_prod(self, sel_inter: discord.Interaction) -> None:
+                state_box["product_ch_id"] = str(sel_inter.data["values"][0])
+                await sel_inter.response.defer()
+
+            async def _on_write(self, btn_inter: discord.Interaction) -> None:
+                await btn_inter.response.send_modal(ReviewTextModal())
+
+        await interaction.response.send_message(
+            "⭐ **เลือกดาวและสินค้าที่ซื้อ แล้วกด `พิมพ์ข้อความรีวิว` ได้เลยครับ:**",
+            view=ReviewPickerView(),
+            ephemeral=True,
+        )
+
     async def handle_share_open(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return
@@ -1548,6 +1714,10 @@ class Store2002Bot(commands.Bot):
                 await interaction.response.send_message("✅ Bot avatar updated to the **2002** logo!", ephemeral=True)
             except Exception as exc:
                 await interaction.response.send_message(f"⚠️ Could not update avatar: {exc}", ephemeral=True)
+
+        @bot.tree.command(name="review", description="เปิดหน้าต่างเขียนรีวิวสินค้า / บริการ")
+        async def cmd_review(interaction: discord.Interaction) -> None:
+            await self.handle_review_open(interaction)
 
         @bot.tree.command(name="fivem", description="Run a FiveM in-game action (revive, teleport, giveitem) from this ticket")
         @app_commands.checks.has_permissions(manage_channels=True)

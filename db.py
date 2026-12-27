@@ -302,6 +302,17 @@ async def init_db() -> None:
                     media_url TEXT DEFAULT '',
                     created_at INTEGER NOT NULL
                 )""",
+                """CREATE TABLE IF NOT EXISTS review_settings (
+                    guild_id TEXT PRIMARY KEY REFERENCES guilds(guild_id) ON DELETE CASCADE,
+                    review_channel_id TEXT DEFAULT '',
+                    product_channel_ids_json TEXT DEFAULT '[]',
+                    prefix_emoji TEXT DEFAULT '✨',
+                    star_emoji TEXT DEFAULT '⭐',
+                    tag_text TEXT DEFAULT '',
+                    panel_title TEXT DEFAULT '⭐ รีวิวสินค้า & บริการ',
+                    panel_desc TEXT DEFAULT 'กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!',
+                    updated_at INTEGER DEFAULT 0
+                )""",
                 """ALTER TABLE tags ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_replies ADD COLUMN IF NOT EXISTS media_url TEXT DEFAULT ''""",
                 """ALTER TABLE auto_messages ADD COLUMN IF NOT EXISTS last_message_id TEXT DEFAULT ''""",
@@ -553,6 +564,18 @@ async def init_db() -> None:
                 message TEXT DEFAULT '',
                 media_url TEXT DEFAULT '',
                 created_at INTEGER NOT NULL,
+                FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS review_settings (
+                guild_id TEXT PRIMARY KEY,
+                review_channel_id TEXT DEFAULT '',
+                product_channel_ids_json TEXT DEFAULT '[]',
+                prefix_emoji TEXT DEFAULT '✨',
+                star_emoji TEXT DEFAULT '⭐',
+                tag_text TEXT DEFAULT '',
+                panel_title TEXT DEFAULT '⭐ รีวิวสินค้า & บริการ',
+                panel_desc TEXT DEFAULT 'กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!',
+                updated_at INTEGER DEFAULT 0,
                 FOREIGN KEY (guild_id) REFERENCES guilds(guild_id) ON DELETE CASCADE
             );
             """

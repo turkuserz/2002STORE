@@ -58,6 +58,7 @@
     <button onclick="switchTab('automsg')" data-tab="automsg" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_automsg">Auto-Broadcast (20m)</button>
     <button onclick="switchTab('dm')" data-tab="dm" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_dm">ส่งข้อความส่วนตัว (DM)</button>
     <button onclick="switchTab('share')" data-tab="share" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_share">ระบบหาหาร (Share)</button>
+    <button onclick="switchTab('review')" data-tab="review" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_review">ระบบรีวิว (Review)</button>
     <button onclick="switchTab('blacklist')" data-tab="blacklist" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_blacklist">Blacklist</button>
     <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_settings">Settings &amp; FiveM</button>
   </div>
@@ -467,6 +468,66 @@
       <img id="sh-item-banner-preview" class="hidden w-full max-h-36 object-cover rounded-xl border border-zinc-800" alt="Banner preview">
       <button onclick="addShareItem()" class="arshi-btn-primary w-full py-2 text-xs">บันทึก / เพิ่มรายการหาร</button>
       <div id="sh-items-list" class="space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- TAB: REVIEW SYSTEM -->
+  <section id="tab-review" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-7 arshi-card p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">ตั้งค่าระบบรีวิว (พิมพ์ !review หรือ /review)</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">ห้องที่ให้บอทส่งรีวิวเมื่อลูกค้ารีวิวเสร็จ</label>
+          <select id="rev-channel" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></select>
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">Tags ต่อท้าย (ไม่ใส่ = ไม่แสดง)</label>
+          <input id="rev-tag-text" type="text" placeholder="เช่น @ทีมงาน หรือข้อความ" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">อิโมจินำหน้าข้อความ (ใส่ Nitro ได้)</label>
+          <input id="rev-prefix-emoji" type="text" value="✨" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">อิโมจิดาว (1–5 ดาว, ใส่ Nitro ได้)</label>
+          <input id="rev-star-emoji" type="text" value="⭐" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+      </div>
+      <div id="rev-emoji-picker" class="hidden flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#0D0D0D] border border-[#252525] max-h-24 overflow-y-auto"></div>
+      <div>
+        <label class="text-xs text-zinc-400">เลือกช่อง / ฟอรั่มที่จะให้ลูกค้าเลือกใน "สินค้าที่ซื้อ :" (เลือกได้หลายช่อง)</label>
+        <div id="rev-product-channels" class="flex flex-wrap gap-1.5 mt-1.5 max-h-44 overflow-y-auto p-2 rounded-xl bg-[#0D0D0D] border border-[#252525]"></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-zinc-400">หัวข้อกล่องปุ่มกดรีวิว</label>
+          <input id="rev-panel-title" type="text" value="⭐ รีวิวสินค้า &amp; บริการ" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400">ส่งกล่องปุ่มรีวิวไปห้อง</label>
+          <select id="rev-send-ch" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></select>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">คำอธิบายกล่องปุ่มกดรีวิว</label>
+        <textarea id="rev-panel-desc" rows="2" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!</textarea>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="saveReviewSettings()" class="arshi-btn-secondary flex-1 py-2.5 text-sm">บันทึกการตั้งค่ารีวิว</button>
+        <button onclick="sendReviewPanel()" class="arshi-btn-primary flex-1 py-2.5 text-sm">ส่งกล่องปุ่มรีวิวเข้า Discord</button>
+      </div>
+    </div>
+    <div class="lg:col-span-5 arshi-card p-5 space-y-3">
+      <h3 class="text-sm font-bold text-white">ตัวอย่างข้อความรีวิวที่จะส่งเข้า Discord</h3>
+      <div class="p-4 rounded-xl bg-[#18181b] border border-[#252525] text-xs text-zinc-200 space-y-1 leading-relaxed">
+        <div>• ✨ <code class="px-1.5 py-0.5 rounded bg-zinc-800 text-white font-bold">ลั่นๆเลย</code></div>
+        <div>⭐⭐⭐⭐⭐ (5/5) • รีวิวโดย <span class="text-indigo-300">@ลูกค้า</span></div>
+        <div>สินค้าที่ซื้อ : <span class="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300"># 💬 Windows Missu OS 10</span></div>
+        <div>Tags : <span class="text-zinc-400">(ตามที่ตั้งไว้)</span></div>
+      </div>
+      <p class="text-xs text-zinc-400">วิธีใช้งานใน Discord: พิมพ์ <code>!review</code> หรือ <code>! review</code> ในห้องแชทเพื่อส่งกล่องให้ลูกค้ารีวิว หรือใช้คำสั่ง <code>/review</code> ได้เลยครับ</p>
     </div>
   </section>
 
@@ -1387,6 +1448,54 @@ async function delAutoMessage(id) {
   loadAutoMessages();
 }
 
+async function loadReview() {
+  const res = await fetch(`/api/guilds/${GID}/review`);
+  if (!res.ok) return;
+  const d = await res.json();
+  const s = d.settings || {};
+  if (s.review_channel_id) document.getElementById("rev-channel").value = s.review_channel_id;
+  document.getElementById("rev-prefix-emoji").value = s.prefix_emoji || "✨";
+  document.getElementById("rev-star-emoji").value = s.star_emoji || "⭐";
+  document.getElementById("rev-tag-text").value = s.tag_text || "";
+  document.getElementById("rev-panel-title").value = s.panel_title || "⭐ รีวิวสินค้า & บริการ";
+  document.getElementById("rev-panel-desc").value = s.panel_desc || "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!";
+  const picked = new Set((() => { try { return JSON.parse(s.product_channel_ids_json || "[]"); } catch { return []; } })());
+  document.querySelectorAll(".rev-prod-cb").forEach(cb => { cb.checked = picked.has(cb.value); });
+}
+
+async function saveReviewSettings() {
+  const prodIds = Array.from(document.querySelectorAll(".rev-prod-cb:checked")).map(cb => cb.value);
+  const res = await fetch(`/api/guilds/${GID}/review/settings`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      review_channel_id: document.getElementById("rev-channel").value,
+      product_channel_ids: prodIds,
+      prefix_emoji: document.getElementById("rev-prefix-emoji").value,
+      star_emoji: document.getElementById("rev-star-emoji").value,
+      tag_text: document.getElementById("rev-tag-text").value,
+      panel_title: document.getElementById("rev-panel-title").value,
+      panel_desc: document.getElementById("rev-panel-desc").value,
+    })
+  });
+  if (res.ok) showToast("บันทึกการตั้งค่ารีวิวเรียบร้อยแล้ว!");
+  else showToast("บันทึกการตั้งค่ารีวิวไม่สำเร็จ", false);
+}
+
+async function sendReviewPanel() {
+  await saveReviewSettings();
+  const ch = document.getElementById("rev-send-ch").value;
+  if (!ch) return showToast("กรุณาเลือกห้องที่จะส่งกล่องรีวิว", false);
+  const res = await fetch(`/api/guilds/${GID}/review/send`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({channel_id: ch})
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "ส่งกล่องรีวิวไม่สำเร็จ", false);
+  showToast("ส่งกล่องปุ่มรีวิวเข้า Discord เรียบร้อย!");
+}
+
 async function loadBlacklist() {
   const res = await fetch(`/api/guilds/${GID}/blacklist`);
   const d = await res.json();
@@ -1539,6 +1648,25 @@ async function initDashboard() {
     `).join("");
   }
 
+  const revChOpts = discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("");
+  document.getElementById("rev-channel").innerHTML = '<option value="">ห้องเดียวกับที่ลูกค้ากดรีวิว</option>' + revChOpts;
+  document.getElementById("rev-send-ch").innerHTML = revChOpts;
+  const allProdTargets = [...(meta.forums || []), ...discordChannels];
+  document.getElementById("rev-product-channels").innerHTML = allProdTargets.map(c => `
+    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-[#141416] border border-[#252525] text-xs text-zinc-200 cursor-pointer">
+      <input type="checkbox" class="rev-prod-cb accent-[#E5E5E5]" value="${c.id}"><span>${c.name}</span>
+    </label>
+  `).join("") || '<span class="text-xs text-zinc-500">ไม่พบห้องหรือฟอรั่ม</span>';
+  const revEp = document.getElementById("rev-emoji-picker");
+  if (revEp && emojis.length) {
+    revEp.classList.remove("hidden");
+    revEp.innerHTML = emojis.map(e => `
+      <button type="button" onclick="document.getElementById('rev-prefix-emoji').value='${e.tag}'" title="ใส่หน้าข้อความ: ${e.name}" class="p-1 rounded hover:bg-[#1E1E1E]">
+        <img src="${e.url}" alt="${e.name}" class="w-5 h-5 object-contain">
+      </button>
+    `).join("");
+  }
+
   const bRes = await fetch(`/api/guilds/${GID}/bootstrap`);
   if (bRes.ok) {
     const b = await bRes.json();
@@ -1552,7 +1680,7 @@ async function initDashboard() {
     renderAutoMessagesData(b.auto_messages);
     renderSentMessagesData(b.sent_messages);
   }
-  await Promise.all([loadTickets(), loadCategories(), loadPanels(), loadShare(), loadBlacklist(), loadSettingsAndLogs()]);
+  await Promise.all([loadTickets(), loadCategories(), loadPanels(), loadShare(), loadReview(), loadBlacklist(), loadSettingsAndLogs()]);
 }
 
 document.addEventListener("DOMContentLoaded", initDashboard);

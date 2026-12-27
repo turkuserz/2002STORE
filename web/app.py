@@ -444,7 +444,7 @@ def create_app() -> FastAPI:
     @app.get("/api/guilds/{guild_id}/discord-meta")
     async def api_discord_meta(request: Request, guild_id: str) -> JSONResponse:
         await _require_guild_access(request, guild_id)
-        channels, categories, roles, emojis = [], [], [], []
+        channels, forums, categories, roles, emojis = [], [], [], [], []
         if bot_instance and bot_instance.is_ready() and guild_id.isdigit():
             guild = bot_instance.get_guild(int(guild_id))
             if guild:
@@ -453,6 +453,7 @@ def create_app() -> FastAPI:
                     channels.append({"id": str(th.id), "name": f"🧵 {th.name}"})
                 for vc in guild.voice_channels:
                     channels.append({"id": str(vc.id), "name": f"🔊 {vc.name}"})
+                forums = [{"id": str(f.id), "name": f"💬 {f.name}"} for f in getattr(guild, "forums", [])]
                 categories = [{"id": str(c.id), "name": c.name} for c in guild.categories]
                 roles = [{"id": str(r.id), "name": r.name} for r in guild.roles if not r.is_default()]
                 emojis = [
@@ -465,7 +466,7 @@ def create_app() -> FastAPI:
                     }
                     for e in guild.emojis
                 ]
-        return JSONResponse({"channels": channels, "categories": categories, "roles": roles, "emojis": emojis, "bot_online": bool(bot_instance and bot_instance.is_ready())})
+        return JSONResponse({"channels": channels, "forums": forums, "categories": categories, "roles": roles, "emojis": emojis, "bot_online": bool(bot_instance and bot_instance.is_ready())})
 
     @app.post("/api/bot/sync-logo")
     async def api_sync_bot_logo(request: Request) -> JSONResponse:
@@ -1444,6 +1445,64 @@ def create_app() -> FastAPI:
         if not bot_instance or not bot_instance.is_ready():
             raise HTTPException(status_code=503, detail="Discord bot is offline")
         ok, msg = await bot_instance.refresh_share_panel(guild_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return JSONResponse({"ok": True, "message_id": msg})
+
+    @app.get("/api/guilds/{guild_id}/review")
+    async def api_get_review(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        conn = await db.get_db()
+        try:
+            cur = await conn.execute("SELECT * FROM review_settings WHERE guild_id = ?", (guild_id,))
+            row = await cur.fetchone()
+        finally:
+            await conn.close()
+        return JSONResponse({"settings": dict(row) if row else {}})
+
+    @app.post("/api/guilds/{guild_id}/review/settings")
+    async def api_save_review_settings(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        now = int(time.time())
+        conn = await db.get_db()
+        try:
+            await conn.execute(
+                """INSERT INTO review_settings (guild_id, review_channel_id, product_channel_ids_json, prefix_emoji, star_emoji, tag_text, panel_title, panel_desc, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(guild_id) DO UPDATE SET
+                     review_channel_id=excluded.review_channel_id,
+                     product_channel_ids_json=excluded.product_channel_ids_json,
+                     prefix_emoji=excluded.prefix_emoji,
+                     star_emoji=excluded.star_emoji,
+                     tag_text=excluded.tag_text,
+                     panel_title=excluded.panel_title,
+                     panel_desc=excluded.panel_desc,
+                     updated_at=excluded.updated_at""",
+                (
+                    guild_id,
+                    str(body.get("review_channel_id") or "").strip(),
+                    json.dumps([str(x) for x in (body.get("product_channel_ids") or [])]),
+                    str(body.get("prefix_emoji") or "✨").strip(),
+                    str(body.get("star_emoji") or "⭐").strip(),
+                    str(body.get("tag_text") or "").strip(),
+                    str(body.get("panel_title") or "⭐ รีวิวสินค้า & บริการ").strip(),
+                    str(body.get("panel_desc") or "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!").strip(),
+                    now,
+                ),
+            )
+            await conn.commit()
+        finally:
+            await conn.close()
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/guilds/{guild_id}/review/send")
+    async def api_send_review_panel(request: Request, guild_id: str) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        body = await request.json()
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        ok, msg = await bot_instance.send_review_panel(guild_id, str(body.get("channel_id") or ""))
         if not ok:
             raise HTTPException(status_code=400, detail=msg)
         return JSONResponse({"ok": True, "message_id": msg})
