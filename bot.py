@@ -1763,9 +1763,12 @@ class Store2002Bot(commands.Bot):
             except Exception as exc:
                 await interaction.response.send_message(f"⚠️ Could not update avatar: {exc}", ephemeral=True)
 
-        @bot.tree.command(name="review", description="เปิดหน้าต่างเขียนรีวิวสินค้า / บริการ")
+        @bot.tree.command(name="review", description="ส่งกล่องรีวิวให้ลูกค้ารีวิวในห้องนี้")
         async def cmd_review(interaction: discord.Interaction) -> None:
-            await self.handle_review_open(interaction)
+            if not interaction.guild:
+                return
+            embed, view, _ = await self._build_review_panel_payload(str(interaction.guild_id))
+            await interaction.response.send_message(embed=embed, view=view)
 
         @bot.tree.command(name="fivem", description="Run a FiveM in-game action (revive, teleport, giveitem) from this ticket")
         @app_commands.checks.has_permissions(manage_channels=True)
