@@ -637,13 +637,13 @@ class Store2002Bot(commands.Bot):
                         pass
         return True
 
-    async def send_panel_to_channel(self, panel_id: int, channel_id: str) -> tuple[bool, str]:
+    async def _build_ticket_panel_payload(self, panel_id: int) -> tuple[discord.Embed | None, discord.ui.View | None, dict[str, Any] | None, str]:
         conn = await db.get_db()
         try:
             cur = await conn.execute("SELECT * FROM panels WHERE id = ?", (panel_id,))
             panel = await cur.fetchone()
             if not panel:
-                return False, "Panel not found"
+                return None, None, None, "Panel not found"
             panel = dict(panel)
             cat_ids = json.loads(panel.get("category_ids_json") or "[]")
             if not cat_ids:
@@ -656,13 +656,7 @@ class Store2002Bot(commands.Bot):
             await conn.close()
 
         if not cats:
-            return False, "No categories selected for this panel"
-        if not channel_id.isdigit():
-            return False, "Invalid channel ID"
-
-        channel = self.get_channel(int(channel_id))
-        if not isinstance(channel, discord.TextChannel):
-            return False, "Bot cannot find that text channel (make sure the bot is online & in the server)"
+            return None, None, panel, "No categories selected for this panel"
 
         color_int = int((panel.get("color") or "#e11d48").lstrip("#"), 16)
         embed = discord.Embed(
@@ -699,7 +693,17 @@ class Store2002Bot(commands.Bot):
                         custom_id=f"2002_panel_cat:{c['id']}",
                     )
                 )
+        return embed, view, panel, ""
 
+    async def send_panel_to_channel(self, panel_id: int, channel_id: str) -> tuple[bool, str]:
+        embed, view, _, err = await self._build_ticket_panel_payload(panel_id)
+        if not embed or not view:
+            return False, err
+        if not channel_id.isdigit():
+            return False, "Invalid channel ID"
+        channel = self.get_channel(int(channel_id)) or await self.fetch_channel(int(channel_id))
+        if not hasattr(channel, "send"):
+            return False, "Bot cannot find that text channel (make sure the bot is online & in the server)"
         msg = await channel.send(embed=embed, view=view)
         conn = await db.get_db()
         try:
@@ -708,6 +712,22 @@ class Store2002Bot(commands.Bot):
         finally:
             await conn.close()
         return True, str(msg.id)
+
+    async def refresh_ticket_panel(self, panel_id: int) -> tuple[bool, str]:
+        embed, view, panel, err = await self._build_ticket_panel_payload(panel_id)
+        if not embed or not view or not panel:
+            return False, err
+        ch_id = str(panel.get("channel_id") or "")
+        msg_id = str(panel.get("message_id") or "")
+        if not ch_id.isdigit() or not msg_id.isdigit():
+            return False, "แผงนี้ยังไม่เคยส่งเข้า Discord"
+        try:
+            ch = self.get_channel(int(ch_id)) or await self.fetch_channel(int(ch_id))
+            target_msg = await ch.fetch_message(int(msg_id))
+            await target_msg.edit(embed=embed, view=view)
+            return True, msg_id
+        except Exception as exc:
+            return False, str(exc)
 
     async def send_staff_reply_from_web(self, ticket_id: int, staff_id: str, staff_name: str, content: str) -> tuple[bool, str]:
         conn = await db.get_db()

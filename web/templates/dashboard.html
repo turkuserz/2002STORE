@@ -59,6 +59,8 @@
     <button onclick="switchTab('dm')" data-tab="dm" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_dm">ส่งข้อความส่วนตัว (DM)</button>
     <button onclick="switchTab('share')" data-tab="share" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_share">ระบบหาหาร (Share)</button>
     <button onclick="switchTab('review')" data-tab="review" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_review">ระบบรีวิว (Review)</button>
+    <button onclick="switchTab('sent-msgs')" data-tab="sent-msgs" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_sent_msgs">ข้อความที่ส่งไปแล้ว</button>
+    <button onclick="switchTab('sent-systems')" data-tab="sent-systems" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_sent_systems">ระบบที่ส่งไปแล้ว</button>
     <button onclick="switchTab('blacklist')" data-tab="blacklist" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_blacklist">Blacklist</button>
     <button onclick="switchTab('settings')" data-tab="settings" class="tab-btn arshi-btn-secondary px-4 py-2 text-xs" data-i18n="tab_settings">Settings &amp; FiveM</button>
   </div>
@@ -547,6 +549,103 @@
     </div>
   </section>
 
+  <!-- TAB: SENT MESSAGES (EDIT ALREADY SENT MESSAGES IN-PLACE) -->
+  <section id="tab-sent-msgs" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-5 arshi-card p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">แก้ไขข้อความที่ส่งไปแล้วบน Discord</h3>
+        <button type="button" onclick="resetSentMsgForm()" class="text-xs text-zinc-400 hover:text-white">ล้างฟอร์ม</button>
+      </div>
+      <p class="text-xs text-zinc-400">คลิก "แก้ไข" จากรายการด้านขวา หรือวางลิงก์ข้อความ Discord แล้วแก้ได้เลย ไม่ต้องส่งใหม่</p>
+      <input id="sm-sent-id" type="hidden">
+      <input id="sm-am-id" type="hidden">
+      <input id="sm-ch-id" type="hidden">
+      <div>
+        <label class="text-xs text-zinc-400">ลิงก์ข้อความ Discord</label>
+        <input id="sm-link" type="text" placeholder="https://discord.com/channels/เซิร์ฟเวอร์/ห้อง/ไอดีข้อความ" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">หัวข้อ (Embed Title - ไม่ใส่ก็ได้)</label>
+        <input id="sm-title" type="text" placeholder="หัวข้อข้อความ..." class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white">
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">ข้อความที่จะอัปเดต</label>
+        <textarea id="sm-message" rows="4" placeholder="พิมพ์ข้อความใหม่..." class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white"></textarea>
+      </div>
+      <div>
+        <label class="text-xs text-zinc-400">เปลี่ยนรูปภาพ / ไฟล์ หรือวางลิงก์รูป</label>
+        <input id="sm-file" type="file" accept=".mp4,.mkv,.mov,.avi,.webm,.gif,.png,.jpg,.jpeg,.webp" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+        <input id="sm-media" type="text" placeholder="หรือวางลิงก์รูปภาพ / GIF" class="w-full mt-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+      </div>
+      <button onclick="saveAndEditSentMsg()" class="arshi-btn-primary w-full py-2.5 text-sm">บันทึก &amp; อัปเดตข้อความเดิมบน Discord ทันที</button>
+    </div>
+    <div class="lg:col-span-7 space-y-4">
+      <div class="arshi-card p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-white">ข้อความส่งครั้งเดียวที่ส่งไปแล้ว</h4>
+          <button type="button" onclick="loadSentMessages()" class="text-xs text-zinc-400 hover:text-white">รีเฟรช</button>
+        </div>
+        <div id="sm-once-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+      </div>
+      <div class="arshi-card p-4 space-y-2">
+        <h4 class="text-sm font-bold text-white">ข้อความออโต้ที่ส่งไปแล้ว</h4>
+        <div id="sm-auto-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB: SENT SYSTEMS (EDIT TICKET / SHARE / REVIEW PANELS IN-PLACE) -->
+  <section id="tab-sent-systems" class="tab-panel hidden space-y-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- 1) Sent Ticket Panels -->
+      <div class="arshi-card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">1. กล่องเปิด Ticket ที่ส่งไปแล้ว</h3>
+          <button type="button" onclick="switchTab('panels')" class="text-xs text-zinc-400 hover:text-white">ไปหน้าสร้างแผง</button>
+        </div>
+        <div id="ss-panels-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
+        <div id="ss-panel-editor" class="hidden pt-3 border-t border-[#1E222D] space-y-2">
+          <input id="ss-p-id" type="hidden">
+          <input id="ss-p-title" type="text" placeholder="หัวข้อแผง Ticket" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <textarea id="ss-p-desc" rows="2" placeholder="คำอธิบาย" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></textarea>
+          <input id="ss-p-img" type="text" placeholder="ลิงก์รูป Banner" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <input id="ss-p-footer" type="text" placeholder="ข้อความ Footer" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <button onclick="saveSentTicketPanel()" class="arshi-btn-primary w-full py-2 text-xs">อัปเดตแผง Ticket เดิมบน Discord</button>
+        </div>
+      </div>
+
+      <!-- 2) Sent Share Panel -->
+      <div class="arshi-card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">2. ระบบหาหาร (Share) ที่ส่งไปแล้ว</h3>
+          <button type="button" onclick="switchTab('share')" class="text-xs text-zinc-400 hover:text-white">จัดการรายการหาร</button>
+        </div>
+        <div id="ss-share-status" class="text-xs text-zinc-400">กำลังโหลด...</div>
+        <input id="ss-sh-title" type="text" placeholder="หัวข้อแผงหาหาร" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <textarea id="ss-sh-desc" rows="2" placeholder="รายละเอียดแผงหาหาร" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></textarea>
+        <input id="ss-sh-banner" type="text" placeholder="ลิงก์รูป Banner" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <input id="ss-sh-footer" type="text" placeholder="ข้อความ Footer" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <button onclick="saveSentSharePanel()" class="arshi-btn-primary w-full py-2 text-xs">อัปเดตแผงหาหารเดิมบน Discord</button>
+      </div>
+
+      <!-- 3) Sent Review Panel -->
+      <div class="arshi-card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">3. ระบบรีวิว (Review) ที่ส่งไปแล้ว</h3>
+          <button type="button" onclick="switchTab('review')" class="text-xs text-zinc-400 hover:text-white">ตั้งค่าช่องสินค้า</button>
+        </div>
+        <div id="ss-rev-status" class="text-xs text-zinc-400">กำลังโหลด...</div>
+        <input id="ss-rv-title" type="text" placeholder="หัวข้อกล่องรีวิว" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        <textarea id="ss-rv-desc" rows="2" placeholder="คำอธิบายกล่องรีวิว" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white"></textarea>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="ss-rv-btn" type="text" placeholder="ข้อความปุ่มรีวิว" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+          <input id="ss-rv-emoji" type="text" placeholder="อิโมจิปุ่มรีวิว" class="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+        </div>
+        <button onclick="saveSentReviewPanel()" class="arshi-btn-primary w-full py-2 text-xs">อัปเดตแผงรีวิวเดิมบน Discord</button>
+      </div>
+    </div>
+  </section>
+
   <!-- TAB: BLACKLIST -->
   <section id="tab-blacklist" class="tab-panel hidden space-y-4">
     <div class="rounded-2xl border border-zinc-800 bg-[#111114] p-5 space-y-4 max-w-2xl">
@@ -858,27 +957,55 @@ function renderPanelPreview() {
   }
 }
 
+let panelsCache = [];
 async function loadPanels() {
   const res = await fetch(`/api/guilds/${GID}/panels`);
   const d = await res.json();
+  panelsCache = d.items || [];
   const chOpts = discordChannels.length
     ? discordChannels.map(c => `<option value="${c.id}">#${c.name}</option>`).join("")
     : '<option value="">No text channels found</option>';
-  document.getElementById("panels-list").innerHTML = d.items.map(p => `
+  document.getElementById("panels-list").innerHTML = panelsCache.map(p => `
     <div class="arshi-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <div class="font-bold text-white text-sm">${p.title}</div>
         <div class="text-xs text-[#BCBCBC]">Style: ${p.style} ${p.channel_id ? "· Sent to #" + p.channel_id : ""}</div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button onclick="editTicketPanelInBuilder(${p.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs">แก้ไข</button>
+        ${p.message_id ? `<button onclick="refreshTicketPanel(${p.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs text-emerald-300">อัปเดตแผงเดิม</button>` : ""}
         <select id="panel-ch-${p.id}" class="px-2.5 py-1.5 rounded-[7px] bg-[#0D0D0D] border border-[#252525] text-xs text-white">
           ${chOpts}
         </select>
-        <button onclick="sendPanel(${p.id})" class="arshi-btn-primary px-3 py-1.5 text-xs">Send to Discord</button>
-        <button onclick="deletePanel(${p.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs text-rose-400">Delete</button>
+        <button onclick="sendPanel(${p.id})" class="arshi-btn-primary px-3 py-1.5 text-xs">ส่งใหม่</button>
+        <button onclick="deletePanel(${p.id})" class="arshi-btn-secondary px-3 py-1.5 text-xs text-rose-400">ลบ</button>
       </div>
     </div>
   `).join("");
+  renderSentSystemsTab();
+}
+
+function editTicketPanelInBuilder(id) {
+  const p = panelsCache.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("panel-id").value = p.id;
+  document.getElementById("panel-title").value = p.title || "";
+  document.getElementById("panel-desc").value = p.description || "";
+  document.getElementById("panel-color").value = p.color || "#e11d48";
+  document.getElementById("panel-footer").value = p.footer || "";
+  document.getElementById("panel-footer-icon").value = p.footer_icon_url || "";
+  document.getElementById("panel-image").value = p.image_url || "";
+  document.getElementById("panel-thumbnail").value = p.thumbnail_url || "";
+  document.getElementById("panel-style").value = p.style || "buttons";
+  renderPanelPreview();
+  showToast("โหลดแผงเข้าตัวแก้ไขแล้ว กด Save Panel เพื่ออัปเดตบน Discord ได้ทันที!");
+}
+
+async function refreshTicketPanel(panelId) {
+  const res = await fetch(`/api/guilds/${GID}/panels/${panelId}/refresh`, {method: "POST"});
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "อัปเดตแผงเดิมไม่สำเร็จ", false);
+  showToast("อัปเดตแผง Ticket เดิมบน Discord เรียบร้อย!");
 }
 
 async function savePanel(sendNow = false) {
@@ -914,7 +1041,7 @@ async function savePanel(sendNow = false) {
       else showToast("ส่งแผงไม่สำเร็จ กรุณาตรวจสอบสิทธิ์บอทในห้องนั้น", false);
     }
   } else {
-    showToast("บันทึกแผงเรียบร้อยแล้ว!");
+    showToast(saved.edited_discord ? "บันทึกและอัปเดตแผงเดิมบน Discord เรียบร้อยแล้ว!" : "บันทึกแผงเรียบร้อยแล้ว!");
   }
   loadPanels();
 }
@@ -1046,6 +1173,7 @@ function renderAutoMessagesData(items) {
       </div>
     </div>
   `).join("") : '<div class="arshi-card p-6 text-center text-xs text-zinc-500">ยังไม่มีข้อความออโต้</div>';
+  if (typeof renderSentMessagesTabLists === "function") renderSentMessagesTabLists();
 }
 
 async function loadAutoMessages() {
@@ -1133,6 +1261,7 @@ function renderSentMessagesData(items) {
       <button onclick="loadSentIntoForm(${s.id})" class="arshi-btn-secondary px-2.5 py-1 text-xs shrink-0">แก้ไขที่ส่งแล้ว</button>
     </div>
   `).join("") : '<div class="text-xs text-zinc-500 py-2 text-center">ยังไม่มีประวัติข้อความที่ส่งครั้งเดียว</div>';
+  if (typeof renderSentMessagesTabLists === "function") renderSentMessagesTabLists();
 }
 
 async function loadSentMessages() {
@@ -1267,6 +1396,7 @@ async function loadShare() {
   const res = await fetch(`/api/guilds/${GID}/share`);
   const d = await res.json();
   const s = d.settings || {};
+  shareSettingsCache = s;
   if (s.panel_channel_id) document.getElementById("sh-panel-ch").value = s.panel_channel_id;
   if (s.waiting_channel_id) document.getElementById("sh-wait-ch").value = s.waiting_channel_id;
   if (s.ticket_category_id) document.getElementById("sh-ticket-cat").value = s.ticket_category_id;
@@ -1304,6 +1434,7 @@ async function loadShare() {
       </div>
     </div>
   `).join("") : '<div class="text-xs text-zinc-500">ยังไม่มีรายการหาร</div>';
+  if (typeof renderSentSystemsTab === "function") renderSentSystemsTab();
 }
 
 function updateShareBannerPreview() {
@@ -1470,6 +1601,7 @@ async function loadReview() {
   if (!res.ok) return;
   const d = await res.json();
   const s = d.settings || {};
+  reviewSettingsCache = s;
   if (s.review_channel_id) document.getElementById("rev-channel").value = s.review_channel_id;
   document.getElementById("rev-prefix-emoji").value = s.prefix_emoji || "✨";
   document.getElementById("rev-star-emoji").value = s.star_emoji || "⭐";
@@ -1481,6 +1613,7 @@ async function loadReview() {
   document.getElementById("rev-panel-desc").value = s.panel_desc || "กดปุ่มด้านล่างเพื่อเลือกดาว เลือกสินค้าที่ซื้อ และพิมพ์ข้อความรีวิวได้เลย!";
   const picked = new Set((() => { try { return JSON.parse(s.product_channel_ids_json || "[]"); } catch { return []; } })());
   document.querySelectorAll(".rev-prod-cb").forEach(cb => { cb.checked = picked.has(cb.value); });
+  if (typeof renderSentSystemsTab === "function") renderSentSystemsTab();
 }
 
 async function saveReviewSettings() {
@@ -1589,6 +1722,228 @@ async function syncBotLogo() {
   const d = await res.json();
   if (!res.ok) return showToast(d.detail || "Bot is offline", false);
   showToast("Discord Bot avatar updated to 2002 logo.");
+}
+
+let shareSettingsCache = {};
+let reviewSettingsCache = {};
+
+function resetSentMsgForm() {
+  document.getElementById("sm-sent-id").value = "";
+  document.getElementById("sm-am-id").value = "";
+  document.getElementById("sm-ch-id").value = "";
+  document.getElementById("sm-link").value = "";
+  document.getElementById("sm-title").value = "";
+  document.getElementById("sm-message").value = "";
+  document.getElementById("sm-media").value = "";
+  const f = document.getElementById("sm-file");
+  if (f) f.value = "";
+}
+
+function renderSentMessagesTabLists() {
+  const onceEl = document.getElementById("sm-once-list");
+  if (onceEl) {
+    onceEl.innerHTML = cachedSentMsgs.length ? cachedSentMsgs.map(s => `
+      <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-semibold text-white truncate">${s.title || "(ไม่มีหัวข้อ)"} <span class="text-zinc-400 font-normal">· ห้อง #${s.channel_id} · ID ${s.message_id}</span></div>
+          <div class="text-zinc-400 truncate mt-0.5">${s.message || "(รูปภาพ/ไฟล์)"}</div>
+        </div>
+        <button onclick="pickOnceSentMsg(${s.id})" class="arshi-btn-secondary px-2.5 py-1 text-xs shrink-0">แก้ไข</button>
+      </div>
+    `).join("") : '<div class="text-xs text-zinc-500 py-4 text-center">ยังไม่มีข้อความส่งครั้งเดียวที่ส่งไปแล้ว</div>';
+  }
+  const autoEl = document.getElementById("sm-auto-list");
+  if (autoEl) {
+    autoEl.innerHTML = cachedAutoMsgs.length ? cachedAutoMsgs.map(m => `
+      <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-semibold text-white truncate">${m.title || "(ไม่มีหัวข้อ)"} <span class="text-zinc-400 font-normal">· ห้อง #${m.channel_id} · ทุก ${m.interval_minutes} นาที</span></div>
+          <div class="text-zinc-400 truncate mt-0.5">${m.message || "(รูปภาพ/ไฟล์)"}</div>
+        </div>
+        <button onclick="pickAutoSentMsg(${m.id})" class="arshi-btn-secondary px-2.5 py-1 text-xs shrink-0">แก้ไข</button>
+      </div>
+    `).join("") : '<div class="text-xs text-zinc-500 py-4 text-center">ยังไม่มีข้อความออโต้</div>';
+  }
+}
+
+function pickOnceSentMsg(id) {
+  const s = cachedSentMsgs.find(x => x.id === id);
+  if (!s) return;
+  resetSentMsgForm();
+  document.getElementById("sm-sent-id").value = s.id;
+  document.getElementById("sm-ch-id").value = s.channel_id || "";
+  document.getElementById("sm-link").value = `https://discord.com/channels/${GID}/${s.channel_id}/${s.message_id}`;
+  document.getElementById("sm-title").value = s.title || "";
+  document.getElementById("sm-message").value = s.message || "";
+  document.getElementById("sm-media").value = s.media_url || "";
+  showToast("โหลดข้อความเข้าฟอร์มแล้ว แก้ไขแล้วกดบันทึกได้เลย");
+}
+
+function pickAutoSentMsg(id) {
+  const m = cachedAutoMsgs.find(x => x.id === id);
+  if (!m) return;
+  resetSentMsgForm();
+  document.getElementById("sm-am-id").value = m.id;
+  document.getElementById("sm-ch-id").value = m.channel_id || "";
+  if (m.last_message_id) {
+    document.getElementById("sm-link").value = `https://discord.com/channels/${GID}/${m.channel_id}/${m.last_message_id}`;
+  }
+  document.getElementById("sm-title").value = m.title || "";
+  document.getElementById("sm-message").value = m.message || "";
+  document.getElementById("sm-media").value = m.media_url || "";
+  showToast("โหลดข้อความออโต้เข้าฟอร์มแล้ว แก้ไขแล้วกดบันทึกได้เลย");
+}
+
+async function saveAndEditSentMsg() {
+  const sentId = document.getElementById("sm-sent-id").value || null;
+  const amId = document.getElementById("sm-am-id").value || null;
+  const chId = document.getElementById("sm-ch-id").value || "";
+  const link = document.getElementById("sm-link").value.trim();
+  const title = document.getElementById("sm-title").value.trim();
+  const msg = document.getElementById("sm-message").value.trim();
+  let mediaRef = document.getElementById("sm-media").value.trim();
+  const fileEl = document.getElementById("sm-file");
+  const hasFile = !!(fileEl && fileEl.files && fileEl.files[0]);
+
+  if (hasFile) {
+    const fd = new FormData();
+    fd.append("file", fileEl.files[0]);
+    const upRes = await fetch(`/api/guilds/${GID}/auto-messages/upload`, {method: "POST", body: fd});
+    const upData = await upRes.json();
+    if (!upRes.ok) return showToast(upData.detail || "อัปโหลดไฟล์ไม่สำเร็จ", false);
+    mediaRef = upData.media_ref;
+  }
+
+  if (amId) {
+    const m = cachedAutoMsgs.find(x => String(x.id) === String(amId));
+    const res = await fetch(`/api/guilds/${GID}/auto-messages`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        id: amId,
+        channel_id: chId || (m ? m.channel_id : ""),
+        title,
+        message: msg,
+        media_url: mediaRef,
+        interval_minutes: m ? m.interval_minutes : 20,
+      })
+    });
+    const d = await res.json();
+    if (!res.ok) return showToast(d.detail || "อัปเดตข้อความไม่สำเร็จ", false);
+    showToast(d.edited_discord ? "อัปเดตข้อความออโต้เดิมบน Discord เรียบร้อย!" : "บันทึกข้อความออโต้เรียบร้อย!");
+    loadAutoMessages();
+    return;
+  }
+
+  if (!link) return showToast("กรุณาเลือกข้อความจากรายการด้านขวา หรือวางลิงก์ข้อความ Discord", false);
+  const res = await fetch(`/api/guilds/${GID}/sent-messages/edit`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      id: sentId,
+      message_link: link,
+      channel_id: chId,
+      title,
+      message: msg,
+      media_url: mediaRef,
+    })
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "แก้ไขข้อความบน Discord ไม่สำเร็จ", false);
+  showToast("อัปเดตข้อความเดิมบน Discord เรียบร้อยแล้ว!");
+  loadSentMessages();
+}
+
+function renderSentSystemsTab() {
+  const pList = document.getElementById("ss-panels-list");
+  if (pList) {
+    pList.innerHTML = panelsCache.length ? panelsCache.map(p => `
+      <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-semibold text-white truncate">${p.title || "(ไม่มีหัวข้อ)"}</div>
+          <div class="text-[11px] text-zinc-400 truncate">${p.message_id ? `ส่งแล้ว · ห้อง #${p.channel_id}` : "ยังไม่เคยส่ง"}</div>
+        </div>
+        <button onclick="openSentTicketEditor(${p.id})" class="arshi-btn-secondary px-2.5 py-1 text-[11px] shrink-0">แก้ไข</button>
+      </div>
+    `).join("") : '<div class="text-xs text-zinc-500 py-2">ยังไม่มีแผง Ticket</div>';
+  }
+
+  const shStatus = document.getElementById("ss-share-status");
+  if (shStatus) {
+    shStatus.textContent = shareSettingsCache.panel_message_id
+      ? `ส่งแล้ว · ห้อง #${shareSettingsCache.panel_channel_id} (ID: ${shareSettingsCache.panel_message_id})`
+      : "ยังไม่เคยส่งแผงหาหาร (ไปกดส่งในหน้า ระบบหาหาร ก่อน หรือบันทึกค่าไว้ได้)";
+    document.getElementById("ss-sh-title").value = shareSettingsCache.panel_title || "";
+    document.getElementById("ss-sh-desc").value = shareSettingsCache.panel_desc || "";
+    document.getElementById("ss-sh-banner").value = shareSettingsCache.banner_url || "";
+    document.getElementById("ss-sh-footer").value = shareSettingsCache.footer_text || "";
+  }
+
+  const rvStatus = document.getElementById("ss-rev-status");
+  if (rvStatus) {
+    rvStatus.textContent = reviewSettingsCache.panel_message_id
+      ? `ส่งแล้ว · ห้อง #${reviewSettingsCache.panel_channel_id} (ID: ${reviewSettingsCache.panel_message_id})`
+      : "ยังไม่เคยส่งกล่องรีวิว (ไปกดส่งในหน้า ระบบรีวิว ก่อน หรือบันทึกค่าไว้ได้)";
+    document.getElementById("ss-rv-title").value = reviewSettingsCache.panel_title || "";
+    document.getElementById("ss-rv-desc").value = reviewSettingsCache.panel_desc || "";
+    document.getElementById("ss-rv-btn").value = reviewSettingsCache.btn_text || "";
+    document.getElementById("ss-rv-emoji").value = reviewSettingsCache.btn_emoji || "";
+  }
+}
+
+function openSentTicketEditor(id) {
+  const p = panelsCache.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("ss-panel-editor").classList.remove("hidden");
+  document.getElementById("ss-p-id").value = p.id;
+  document.getElementById("ss-p-title").value = p.title || "";
+  document.getElementById("ss-p-desc").value = p.description || "";
+  document.getElementById("ss-p-img").value = p.image_url || "";
+  document.getElementById("ss-p-footer").value = p.footer_text || "";
+}
+
+async function saveSentTicketPanel() {
+  const id = Number(document.getElementById("ss-p-id").value);
+  const p = panelsCache.find(x => x.id === id);
+  if (!p) return showToast("กรุณาเลือกแผง Ticket ก่อน", false);
+  let catIds = [];
+  try { catIds = JSON.parse(p.category_ids_json || "[]"); } catch {}
+  const res = await fetch(`/api/guilds/${GID}/panels`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      id: p.id,
+      title: document.getElementById("ss-p-title").value,
+      description: document.getElementById("ss-p-desc").value,
+      color: p.color || "#5865F2",
+      image_url: document.getElementById("ss-p-img").value,
+      footer_text: document.getElementById("ss-p-footer").value,
+      channel_id: p.channel_id || "",
+      category_ids: catIds,
+    })
+  });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "อัปเดตแผงไม่สำเร็จ", false);
+  showToast(d.refreshed ? "อัปเดตแผง Ticket เดิมบน Discord เรียบร้อย!" : "บันทึกแผง Ticket เรียบร้อย!");
+  loadPanels();
+}
+
+async function saveSentSharePanel() {
+  document.getElementById("sh-title").value = document.getElementById("ss-sh-title").value;
+  document.getElementById("sh-desc").value = document.getElementById("ss-sh-desc").value;
+  document.getElementById("sh-banner").value = document.getElementById("ss-sh-banner").value;
+  document.getElementById("sh-footer").value = document.getElementById("ss-sh-footer").value;
+  await refreshSharePanel();
+  loadShare();
+}
+
+async function saveSentReviewPanel() {
+  document.getElementById("rev-panel-title").value = document.getElementById("ss-rv-title").value;
+  document.getElementById("rev-panel-desc").value = document.getElementById("ss-rv-desc").value;
+  document.getElementById("rev-btn-text").value = document.getElementById("ss-rv-btn").value;
+  document.getElementById("rev-btn-emoji").value = document.getElementById("ss-rv-emoji").value;
+  await refreshReviewPanel();
+  loadReview();
 }
 
 async function initDashboard() {

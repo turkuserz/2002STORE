@@ -7,50 +7,51 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
-      --arshi-bg: #090909;
-      --arshi-card: #101010;
-      --arshi-edge: #252525;
-      --arshi-text: #EEEEEE;
-      --arshi-muted: #BCBCBC;
-      --arshi-accent: #E5E5E5;
+      --arshi-bg: #06070A;
+      --arshi-card: #0C0E14;
+      --arshi-edge: #1E222D;
+      --arshi-text: #F4F4F5;
+      --arshi-muted: #9CA3AF;
+      --arshi-accent: #F4F4F5;
     }
     html { scroll-behavior: smooth; }
     body {
-      background-color: #090909;
-      color: #EEEEEE;
+      background-color: #06070A;
+      background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 255, 255, 0.055), transparent 70%);
+      color: #F4F4F5;
       font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
     }
     .arshi-grid-bg {
       background-image:
-        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-      background-size: 48px 48px;
+        linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+      background-size: 44px 44px;
       mask-image: radial-gradient(ellipse at top, black 25%, transparent 78%);
     }
     .arshi-title {
       font-weight: 900;
       letter-spacing: 0.02em;
       color: #FFFFFF;
-      text-shadow: 0 1px 2px rgba(170, 170, 170, 0.28);
+      text-shadow: 0 1px 8px rgba(255, 255, 255, 0.14);
     }
     .arshi-card {
-      background: linear-gradient(180deg, #141416 0%, #0c0c0e 100%);
-      border: 1px solid #262629;
+      background: linear-gradient(180deg, #0D0F15 0%, #08090D 100%);
+      border: 1px solid #1E222D;
       border-radius: 12px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 24px -12px rgba(0, 0, 0, 0.75);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 10px 26px -12px rgba(0, 0, 0, 0.85);
       transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
     .arshi-card:hover {
-      border-color: #3e3e44;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 14px 30px -12px rgba(0, 0, 0, 0.85);
+      border-color: #32384A;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 14px 32px -12px rgba(0, 0, 0, 0.9);
     }
     .arshi-btn-primary {
       position: relative;
       overflow: hidden;
-      background: #E5E5E5;
-      color: #141414;
-      font-weight: 600;
-      border-radius: 8px;
+      background: #F4F4F5;
+      color: #090A0F;
+      font-weight: 700;
+      border-radius: 9px;
       transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.14s ease;
     }
     .arshi-btn-primary::before {

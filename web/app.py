@@ -600,7 +600,24 @@ def create_app() -> FastAPI:
         finally:
             await conn.close()
         await db.add_audit_log(guild_id, sess["user"]["id"], sess["user"]["username"], "save_panel", body["title"])
-        return JSONResponse({"ok": True, "id": panel_id})
+        edited_discord = False
+        if panel_id and bot_instance and bot_instance.is_ready():
+            try:
+                ok_ref, _ = await bot_instance.refresh_ticket_panel(int(panel_id))
+                edited_discord = bool(ok_ref)
+            except Exception:
+                pass
+        return JSONResponse({"ok": True, "id": panel_id, "edited_discord": edited_discord})
+
+    @app.post("/api/guilds/{guild_id}/panels/{panel_id}/refresh")
+    async def api_refresh_panel(request: Request, guild_id: str, panel_id: int) -> JSONResponse:
+        await _require_guild_access(request, guild_id)
+        if not bot_instance or not bot_instance.is_ready():
+            raise HTTPException(status_code=503, detail="Discord bot is offline")
+        ok, msg = await bot_instance.refresh_ticket_panel(panel_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        return JSONResponse({"ok": True, "message_id": msg})
 
     @app.post("/api/guilds/{guild_id}/panels/{panel_id}/send")
     async def api_send_panel(request: Request, guild_id: str, panel_id: int) -> JSONResponse:
@@ -1187,7 +1204,7 @@ def create_app() -> FastAPI:
         conn = await db.get_db()
         try:
             out: dict[str, Any] = {}
-            for tbl in ("guilds", "categories", "panels", "tags", "auto_replies", "auto_messages", "blacklist", "share_settings", "share_items"):
+            for tbl in ("guilds", "categories", "panels", "tags", "auto_replies", "auto_messages", "sent_messages", "blacklist", "share_settings", "share_items", "review_settings"):
                 cur = await conn.execute(f"SELECT * FROM {tbl} WHERE guild_id = ?", (guild_id,))
                 out[tbl] = [dict(r) for r in await cur.fetchall()]
         finally:
@@ -1203,12 +1220,14 @@ def create_app() -> FastAPI:
             "panels": {"guild_id", "title", "description", "color", "footer", "footer_icon_url", "image_url", "thumbnail_url", "style", "category_ids_json", "channel_id", "message_id", "created_at"},
             "tags": {"guild_id", "name", "content", "media_url", "created_by", "created_at"},
             "auto_replies": {"guild_id", "keyword", "match_type", "response", "media_url", "enabled", "created_at"},
-            "auto_messages": {"guild_id", "channel_id", "title", "message", "media_url", "interval_minutes", "enabled", "last_sent_at", "created_at"},
+            "auto_messages": {"guild_id", "channel_id", "title", "message", "media_url", "interval_minutes", "enabled", "last_sent_at", "last_message_id", "created_at"},
+            "sent_messages": {"guild_id", "channel_id", "message_id", "title", "message", "media_url", "created_at"},
             "blacklist": {"guild_id", "user_id", "username", "reason", "added_by", "created_at"},
-            "share_items": {"guild_id", "name", "slots", "price", "description", "created_at"},
+            "share_items": {"guild_id", "name", "slots", "price", "old_price", "normal_price", "banner_url", "description", "created_at"},
         }
         guild_cols = {"log_channel_id", "transcript_channel_id", "max_tickets_per_user", "auto_close_hours", "lock_to_claimer", "dm_rating_enabled", "fivem_enabled", "fivem_endpoint", "fivem_secret"}
-        share_cols = {"guild_id", "panel_channel_id", "waiting_channel_id", "ticket_category_id", "allowed_role_ids_json", "admin_role_ids_json", "panel_title", "panel_desc", "banner_url", "btn_label", "btn_emoji", "updated_at"}
+        share_cols = {"guild_id", "panel_channel_id", "waiting_channel_id", "ticket_category_id", "allowed_role_ids_json", "admin_role_ids_json", "panel_title", "panel_desc", "panel_color", "btn_join_text", "btn_join_emoji", "btn_waiting_text", "btn_waiting_emoji", "ticket_naming", "welcome_message", "banner_url", "footer_text", "footer_icon_url", "panel_message_id", "btn_label", "btn_emoji", "updated_at"}
+        review_cols = {"guild_id", "review_channel_id", "product_channel_ids_json", "prefix_emoji", "star_emoji", "tag_text", "panel_title", "panel_desc", "panel_channel_id", "panel_message_id", "btn_text", "btn_emoji", "write_btn_emoji", "updated_at"}
 
         conn = await db.get_db()
         try:
@@ -1220,17 +1239,18 @@ def create_app() -> FastAPI:
                     sets = ",".join(f"{k}=?" for k in g_upd.keys())
                     await conn.execute(f"UPDATE guilds SET {sets} WHERE guild_id = ?", [*g_upd.values(), guild_id])
 
-            # 2) Restore share_settings
-            s_rows = data.get("share_settings") or []
-            if isinstance(s_rows, list) and s_rows and isinstance(s_rows[0], dict):
-                s_row = dict(s_rows[0])
-                s_row["guild_id"] = guild_id
-                s_safe = {k: v for k, v in s_row.items() if k in share_cols}
-                if s_safe:
-                    await conn.execute("DELETE FROM share_settings WHERE guild_id = ?", (guild_id,))
-                    cols = ",".join(s_safe.keys())
-                    qs = ",".join("?" for _ in s_safe)
-                    await conn.execute(f"INSERT INTO share_settings ({cols}) VALUES ({qs})", list(s_safe.values()))
+            # 2) Restore share_settings & review_settings
+            for tbl_s, cols_s in (("share_settings", share_cols), ("review_settings", review_cols)):
+                s_rows = data.get(tbl_s) or []
+                if isinstance(s_rows, list) and s_rows and isinstance(s_rows[0], dict):
+                    s_row = dict(s_rows[0])
+                    s_row["guild_id"] = guild_id
+                    s_safe = {k: v for k, v in s_row.items() if k in cols_s}
+                    if s_safe:
+                        await conn.execute(f"DELETE FROM {tbl_s} WHERE guild_id = ?", (guild_id,))
+                        cols = ",".join(s_safe.keys())
+                        qs = ",".join("?" for _ in s_safe)
+                        await conn.execute(f"INSERT INTO {tbl_s} ({cols}) VALUES ({qs})", list(s_safe.values()))
 
             # 3) Restore categories first and build old_id -> new_id map for panels
             cat_id_map: dict[int, int] = {}
